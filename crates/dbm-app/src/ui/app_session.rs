@@ -1,0 +1,932 @@
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use dbm_core::{
+    Bookmark, BookmarkKind, PersistedTab, QueryHistoryEntry, SqlSnippet, WorkspaceSession,
+    export_sql_file,
+};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::Input;
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, Theme, ThemeMode};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use crate::i18n::Locale;
+use crate::runtime::spawn_tokio;
+use crate::ui::app_view::{DbmApp, TabKind};
+
+impl DbmApp {
+    pub(crate) fn restore_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let locale = self.workspace.locale;
+        let session = self
+            .session_store
+            .as_ref()
+            .map(|s| s.load())
+            .unwrap_or_default();
+
+        self.sidebar_visible = session.sidebar_visible;
+        self.result_panel_visible = session.result_panel_visible;
+        self.query_tab_counter = session.query_tab_counter;
+
+        let mut restored_ids: Vec<u64> = Vec::new();
+        for saved in session.tabs.into_iter().take(24) {
+            let valid_conn = saved
+                .connection_id
+                .filter(|id| self.workspace.connection_by_id(id).is_some());
+            let valid_db = if valid_conn.is_some() {
+                saved.database
+            } else {
+                None
+            };
+            let tab_id = self.create_tab(saved.title, TabKind::Query, saved.sql, window, cx);
+            if let Some(tab) = self.tab_by_id_mut(tab_id) {
+                tab.connection_id = valid_conn;
+                tab.database = valid_db;
+            }
+            restored_ids.push(tab_id);
+        }
+
+        if !restored_ids.is_empty() {
+            let active_idx = session.active_tab_index.min(restored_ids.len() - 1);
+            self.active_tab_id = restored_ids[active_idx];
+            self.query_tab_counter = self.query_tab_counter.max(restored_ids.len());
+            self.sync_workspace_context_from_active_tab();
+            if let Some(tab) = self.active_tab() {
+                let editor = tab.sql_editor.clone();
+                editor.update(cx, |ed, cx| ed.focus(window, cx));
+            }
+            return;
+        }
+
+        let first_title = locale.query_tab_title(1);
+        self.query_tab_counter = 1;
+        let first_id = self.create_tab(
+            first_title,
+            TabKind::Query,
+            "SELECT VERSION() AS mysql_version, NOW() AS server_time;".to_string(),
+            window,
+            cx,
+        );
+        self.active_tab_id = first_id;
+        if let Some(tab) = self.tabs.first() {
+            tab.sql_editor.update(cx, |ed, cx| ed.focus(window, cx));
+        }
+    }
+
+    pub(crate) fn build_workspace_session(&self, cx: &App) -> WorkspaceSession {
+        let mut persisted_tabs = Vec::new();
+        let mut active_tab_index = 0usize;
+
+        for tab in &self.tabs {
+            if !matches!(tab.kind, TabKind::Query) {
+                continue;
+            }
+            if tab.id == self.active_tab_id {
+                active_tab_index = persisted_tabs.len();
+            }
+            let sql = tab.sql_editor.read(cx).value().to_string();
+            persisted_tabs.push(PersistedTab {
+                title: tab.title.clone(),
+                sql,
+                connection_id: tab.connection_id.clone(),
+                database: tab.database.clone(),
+            });
+        }
+
+        WorkspaceSession {
+            tabs: persisted_tabs,
+            active_tab_index,
+            sidebar_visible: self.sidebar_visible,
+            result_panel_visible: self.result_panel_visible,
+            query_tab_counter: self.query_tab_counter,
+        }
+    }
+
+    pub(crate) fn persist_session(&mut self, cx: &App) {
+        let Some(store) = self.session_store.as_ref() else {
+            return;
+        };
+        let session = self.build_workspace_session(cx);
+        let _ = store.save(&session);
+        self.last_session_save_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+    }
+
+    pub(crate) fn persist_session_throttled(&mut self, cx: &App) {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        if now.saturating_sub(self.last_session_save_secs) >= 2 {
+            self.persist_session(cx);
+        }
+    }
+
+    pub(crate) fn record_history(
+        &mut self,
+        connection_name: String,
+        database: Option<String>,
+        sql: String,
+        elapsed_ms: u128,
+        success: bool,
+    ) {
+        let trimmed = sql.trim().to_string();
+        if trimmed.is_empty() {
+            return;
+        }
+        let timestamp_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+
+        self.history_entries.insert(
+            0,
+            QueryHistoryEntry {
+                connection_name,
+                database,
+                sql: trimmed,
+                elapsed_ms,
+                success,
+                timestamp_secs,
+            },
+        );
+        if self.history_entries.len() > 200 {
+            self.history_entries.truncate(200);
+        }
+        if let Some(store) = &self.history_store {
+            let _ = store.save(&self.history_entries);
+        }
+    }
+
+    pub(crate) fn load_history_entry(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(entry) = self.history_entries.get(index).cloned() else {
+            return;
+        };
+        self.history_visible = false;
+        self.load_sql_into_editor(entry.sql, window, cx);
+    }
+
+    pub(crate) fn load_sql_into_editor(&mut self, sql: String, window: &mut Window, cx: &mut Context<Self>) {
+        let is_query_tab = matches!(self.active_tab().map(|t| &t.kind), Some(TabKind::Query));
+        if is_query_tab {
+            if let Some(ed) = self.active_tab().map(|t| t.sql_editor.clone()) {
+                ed.update(cx, |s, cx| {
+                    s.set_value(sql, window, cx);
+                    s.focus(window, cx);
+                });
+            }
+        } else {
+            self.query_tab_counter += 1;
+            let title = self.workspace.locale.query_tab_title(self.query_tab_counter);
+            let tab_id = self.create_tab(title, TabKind::Query, sql, window, cx);
+            self.active_tab_id = tab_id;
+            if let Some(tab) = self.tabs.iter().find(|t| t.id == tab_id) {
+                tab.sql_editor.update(cx, |ed, cx| ed.focus(window, cx));
+            }
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn clear_history(&mut self, cx: &mut Context<Self>) {
+        self.history_entries.clear();
+        if let Some(store) = &self.history_store {
+            let _ = store.save(&self.history_entries);
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn save_current_as_snippet(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let locale = self.workspace.locale;
+        let sql = self
+            .active_tab()
+            .map(|t| t.sql_editor.read(cx).value().trim().to_string())
+            .unwrap_or_default();
+        if sql.is_empty() {
+            self.workspace.status_message = Some(locale.status_sql_empty().into());
+            cx.notify();
+            return;
+        }
+        let title_raw = self.snippet_title_input.read(cx).value().trim().to_string();
+        let title = if title_raw.is_empty() {
+            sql.lines().next().unwrap_or("SQL Snippet").chars().take(32).collect()
+        } else {
+            title_raw
+        };
+        let category = self
+            .workspace
+            .active_connection()
+            .map(|c| c.kind.label().to_string())
+            .unwrap_or_else(|| "SQL".to_string());
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+
+        self.snippets.insert(
+            0,
+            SqlSnippet {
+                id: format!("snip-{ts}"),
+                title: title.clone(),
+                category,
+                sql,
+            },
+        );
+        if let Some(store) = &self.snippet_store {
+            let _ = store.save(&self.snippets);
+        }
+        self.snippet_title_input
+            .update(cx, |inp, cx| inp.set_value("", window, cx));
+        self.workspace.status_message = Some(locale.status_snippet_saved(&title));
+        cx.notify();
+    }
+
+    pub(crate) fn apply_snippet(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(snippet) = self.snippets.get(index).cloned() else {
+            return;
+        };
+        self.snippets_visible = false;
+        self.load_sql_into_editor(snippet.sql, window, cx);
+    }
+
+    pub(crate) fn delete_snippet(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index < self.snippets.len() {
+            self.snippets.remove(index);
+            if let Some(store) = &self.snippet_store {
+                let _ = store.save(&self.snippets);
+            }
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn render_snippets_modal(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let locale = self.workspace.locale;
+        let snippets = self.snippets.clone();
+
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(hsla(0., 0., 0., 0.45))
+            .child(
+                div()
+                    .w(px(660.))
+                    .max_h(px(580.))
+                    .p_4()
+                    .rounded(px(10.))
+                    .bg(cx.theme().background)
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .shadow_lg()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_base()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(cx.theme().foreground)
+                                    .child(locale.snippets_title()),
+                            )
+                            .child(
+                                Button::new("close-snippets-btn")
+                                    .xsmall()
+                                    .outline()
+                                    .label(locale.close_btn())
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.snippets_visible = false;
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    // Save current editor SQL as a new snippet
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(Input::new(&self.snippet_title_input).small()),
+                            )
+                            .child(
+                                Button::new("save-snippet-btn")
+                                    .small()
+                                    .primary()
+                                    .label(locale.save_snippet_btn())
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.save_current_as_snippet(window, cx);
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("snippets-list-scroll")
+                            .flex_1()
+                            .min_h(px(180.))
+                            .max_h(px(400.))
+                            .overflow_y_scroll()
+                            .flex()
+                            .flex_col()
+                            .gap_1p5()
+                            .children(snippets.into_iter().enumerate().map(|(idx, snip)| {
+                                let preview: String = snip
+                                    .sql
+                                    .split_whitespace()
+                                    .collect::<Vec<_>>()
+                                    .join(" ");
+                                div()
+                                    .px_3()
+                                    .py_2()
+                                    .rounded(px(6.))
+                                    .border_1()
+                                    .border_color(cx.theme().border)
+                                    .bg(cx.theme().sidebar)
+                                    .hover(|s| s.bg(cx.theme().accent))
+                                    .flex()
+                                    .flex_row()
+                                    .items_start()
+                                    .justify_between()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .id(SharedString::from(format!("snip-item-{idx}")))
+                                            .flex_1()
+                                            .min_w_0()
+                                            .cursor_pointer()
+                                            .flex()
+                                            .flex_col()
+                                            .gap_1()
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.apply_snippet(idx, window, cx);
+                                            }))
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .flex_row()
+                                                    .items_center()
+                                                    .gap_2()
+                                                    .child(
+                                                        div()
+                                                            .px_1p5()
+                                                            .py_0p5()
+                                                            .rounded(px(4.))
+                                                            .bg(cx.theme().blue.opacity(0.12))
+                                                            .text_xs()
+                                                            .text_color(cx.theme().blue)
+                                                            .child(snip.category),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .text_xs()
+                                                            .font_weight(FontWeight::SEMIBOLD)
+                                                            .text_color(cx.theme().foreground)
+                                                            .child(snip.title),
+                                                    ),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(cx.theme().muted_foreground)
+                                                    .child(preview),
+                                            ),
+                                    )
+                                    .child(
+                                        Button::new(SharedString::from(format!("snip-del-{idx}")))
+                                            .xsmall()
+                                            .ghost()
+                                            .label(locale.delete_btn())
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.delete_snippet(idx, cx);
+                                            })),
+                                    )
+                            })),
+                    ),
+            )
+    }
+
+    pub(crate) fn render_history_modal(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let locale = self.workspace.locale;
+        let entries = self.history_entries.clone();
+
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(hsla(0., 0., 0., 0.45))
+            .child(
+                div()
+                    .w(px(660.))
+                    .max_h(px(560.))
+                    .p_4()
+                    .rounded(px(10.))
+                    .bg(cx.theme().background)
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .shadow_lg()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_base()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(cx.theme().foreground)
+                                    .child(locale.history_title()),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .gap_2()
+                                    .when(!entries.is_empty(), |el| {
+                                        el.child(
+                                            Button::new("clear-history-btn")
+                                                .xsmall()
+                                                .ghost()
+                                                .label(locale.clear_history_btn())
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.clear_history(cx);
+                                                })),
+                                        )
+                                    })
+                                    .child(
+                                        Button::new("close-history-btn")
+                                            .xsmall()
+                                            .outline()
+                                            .label(locale.close_btn())
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.history_visible = false;
+                                                cx.notify();
+                                            })),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("history-list-scroll")
+                            .flex_1()
+                            .min_h(px(180.))
+                            .max_h(px(440.))
+                            .overflow_y_scroll()
+                            .flex()
+                            .flex_col()
+                            .gap_1p5()
+                            .when(entries.is_empty(), |el| {
+                                el.child(
+                                    div()
+                                        .p_6()
+                                        .text_sm()
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child(locale.history_empty()),
+                                )
+                            })
+                            .children(entries.into_iter().enumerate().map(|(idx, entry)| {
+                                let preview: String = entry
+                                    .sql
+                                    .split_whitespace()
+                                    .collect::<Vec<_>>()
+                                    .join(" ");
+                                let meta = match &entry.database {
+                                    Some(db) => format!(
+                                        "{} / {} • {} ms",
+                                        entry.connection_name, db, entry.elapsed_ms
+                                    ),
+                                    None => {
+                                        format!("{} • {} ms", entry.connection_name, entry.elapsed_ms)
+                                    }
+                                };
+                                div()
+                                    .id(SharedString::from(format!("hist-item-{idx}")))
+                                    .px_3()
+                                    .py_2()
+                                    .rounded(px(6.))
+                                    .border_1()
+                                    .border_color(cx.theme().border)
+                                    .bg(cx.theme().sidebar)
+                                    .hover(|s| s.bg(cx.theme().accent))
+                                    .cursor_pointer()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.load_history_entry(idx, window, cx);
+                                    }))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_row()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .child(
+                                                div()
+                                                    .w(px(7.))
+                                                    .h(px(7.))
+                                                    .rounded_full()
+                                                    .bg(if entry.success {
+                                                        cx.theme().green
+                                                    } else {
+                                                        cx.theme().red
+                                                    }),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(cx.theme().muted_foreground)
+                                                    .child(meta),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(cx.theme().foreground)
+                                            .child(preview),
+                                    )
+                            })),
+                    ),
+            )
+    }
+
+    pub(crate) fn persist_metadata_cache(&self) {
+        if let Some(cache_store) = &self.cache_store {
+            let snapshot = self.workspace.to_metadata_cache();
+            let _ = cache_store.save(&snapshot);
+        }
+    }
+
+    pub(crate) fn persist_settings(&self) {
+        if let Some(store) = &self.settings_store {
+            let _ = store.save(&self.settings);
+        }
+    }
+
+    pub(crate) fn set_locale(&mut self, next: Locale, cx: &mut Context<Self>) {
+        self.workspace.locale = next;
+        self.settings.locale_en = next == Locale::EnUs;
+        self.persist_settings();
+        self.workspace.status_message = Some(next.status_locale_switched().into());
+        self.sync_native_menus(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn toggle_locale(&mut self, cx: &mut Context<Self>) {
+        let next = self.workspace.locale.toggle();
+        self.set_locale(next, cx);
+    }
+
+    pub(crate) fn set_dark_mode(&mut self, dark: bool, cx: &mut Context<Self>) {
+        self.settings.dark_mode = dark;
+        self.persist_settings();
+        Theme::change(
+            if dark {
+                ThemeMode::Dark
+            } else {
+                ThemeMode::Light
+            },
+            None,
+            cx,
+        );
+        self.sync_native_menus(cx);
+        cx.refresh_windows();
+        cx.notify();
+    }
+
+    pub(crate) fn toggle_theme_mode(&mut self, cx: &mut Context<Self>) {
+        self.set_dark_mode(!self.settings.dark_mode, cx);
+    }
+
+    pub(crate) fn set_default_page_size(&mut self, size: usize, cx: &mut Context<Self>) {
+        self.settings.default_page_size = size;
+        self.persist_settings();
+        cx.notify();
+    }
+
+    pub(crate) fn set_autocomplete_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.settings.autocomplete_enabled = enabled;
+        if !enabled {
+            self.workspace.completions = None;
+        }
+        self.persist_settings();
+        cx.notify();
+    }
+
+    pub(crate) fn set_show_line_numbers(&mut self, show: bool, cx: &mut Context<Self>) {
+        self.settings.show_line_numbers = show;
+        self.persist_settings();
+        cx.notify();
+    }
+
+    pub(crate) fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
+        self.sidebar_visible = !self.sidebar_visible;
+        self.sync_native_menus(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn toggle_result_panel(&mut self, cx: &mut Context<Self>) {
+        self.result_panel_visible = !self.result_panel_visible;
+        self.sync_native_menus(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn toggle_line_comment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(editor) = self.active_tab().map(|t| t.sql_editor.clone()) else {
+            return;
+        };
+        let raw = editor.read(cx).value().to_string();
+        if raw.trim().is_empty() {
+            return;
+        }
+        let all_commented = raw
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .all(|l| l.trim_start().starts_with("--"));
+        let transformed: String = raw
+            .lines()
+            .map(|line| {
+                if line.trim().is_empty() {
+                    line.to_string()
+                } else if all_commented {
+                    if let Some(pos) = line.find("-- ") {
+                        format!("{}{}", &line[..pos], &line[pos + 3..])
+                    } else if let Some(pos) = line.find("--") {
+                        format!("{}{}", &line[..pos], &line[pos + 2..])
+                    } else {
+                        line.to_string()
+                    }
+                } else {
+                    format!("-- {line}")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        editor.update(cx, |ed, cx| {
+            ed.set_value(transformed, window, cx);
+            ed.focus(window, cx);
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn uppercase_active_sql(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(editor) = self.active_tab().map(|t| t.sql_editor.clone()) else {
+            return;
+        };
+        let raw = editor.read(cx).value().to_string();
+        if raw.trim().is_empty() {
+            return;
+        }
+        editor.update(cx, |ed, cx| {
+            ed.set_value(raw.to_uppercase(), window, cx);
+            ed.focus(window, cx);
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn copy_active_sql(&mut self, cx: &mut Context<Self>) {
+        let locale = self.workspace.locale;
+        let Some(sql) = self
+            .active_tab()
+            .map(|t| t.sql_editor.read(cx).value().to_string())
+        else {
+            return;
+        };
+        if sql.trim().is_empty() {
+            return;
+        }
+        cx.write_to_clipboard(ClipboardItem::new_string(sql));
+        self.workspace.status_message = Some(locale.status_copied().to_string());
+        cx.notify();
+    }
+
+    pub(crate) fn export_active_sql(&mut self, cx: &mut Context<Self>) {
+        let locale = self.workspace.locale;
+        let Some(tab) = self.active_tab() else {
+            return;
+        };
+        let prefix = tab.title.clone();
+        let tab_id = tab.id;
+        let sql = tab.sql_editor.read(cx).value().to_string();
+        if sql.trim().is_empty() {
+            self.workspace.status_message = Some(locale.status_sql_empty().into());
+            cx.notify();
+            return;
+        }
+        let msg = match export_sql_file(&prefix, &sql) {
+            Ok(path) => {
+                let name = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("query.sql");
+                locale.status_exported_sql(name)
+            }
+            Err(err) => err.to_string(),
+        };
+        if let Some(tab) = self.tab_by_id_mut(tab_id) {
+            tab.status_message = Some(msg.clone());
+        }
+        self.workspace.status_message = Some(msg);
+        cx.notify();
+    }
+
+    pub(crate) fn import_sql_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            let picked = spawn_tokio(async move {
+                let output = tokio::process::Command::new("osascript")
+                    .args([
+                        "-e",
+                        r#"POSIX path of (choose file of type {"sql", "txt"} with prompt "Select SQL file")"#,
+                    ])
+                    .output()
+                    .await
+                    .ok()?;
+                if !output.status.success() {
+                    return None;
+                }
+                let path_str = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                if path_str.is_empty() {
+                    return None;
+                }
+                let content = std::fs::read_to_string(&path_str).ok()?;
+                let name = std::path::Path::new(&path_str)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("imported.sql")
+                    .to_string();
+                Some((name, content))
+            })
+            .await;
+
+            if let Some((file_name, content)) = picked {
+                let _ = this.update_in(cx, |this, window, cx| {
+                    let locale = this.workspace.locale;
+                    let tab_id = this.create_tab(
+                        file_name.clone(),
+                        TabKind::Query,
+                        content,
+                        window,
+                        cx,
+                    );
+                    this.active_tab_id = tab_id;
+                    if let Some(tab) = this.tabs.iter().find(|t| t.id == tab_id) {
+                        tab.sql_editor.update(cx, |ed, cx| ed.focus(window, cx));
+                    }
+                    this.workspace.status_message = Some(locale.status_imported_sql(&file_name));
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub(crate) fn bookmark_current_tab(&mut self, cx: &mut Context<Self>) {
+        let locale = self.workspace.locale;
+        let Some(tab) = self.active_tab() else {
+            return;
+        };
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+
+        let (title, target) = match &tab.kind {
+            TabKind::Designer { .. } => return,
+            TabKind::Table {
+                conn_id,
+                database,
+                table,
+            } => (
+                format!("{database}.{table}"),
+                BookmarkKind::Table {
+                    conn_id: conn_id.clone(),
+                    database: database.clone(),
+                    table: table.clone(),
+                },
+            ),
+            TabKind::Query => {
+                let sql = tab.sql_editor.read(cx).value().trim().to_string();
+                if sql.is_empty() {
+                    self.workspace.status_message = Some(locale.status_sql_empty().into());
+                    cx.notify();
+                    return;
+                }
+                let label: String =
+                    if tab.title.starts_with("查询") || tab.title.starts_with("Query") {
+                        sql.lines()
+                            .next()
+                            .unwrap_or(&tab.title)
+                            .chars()
+                            .take(30)
+                            .collect()
+                    } else {
+                        tab.title.clone()
+                    };
+                (
+                    label,
+                    BookmarkKind::Query {
+                        conn_id: self.workspace.active_connection_id.clone(),
+                        database: self.workspace.active_database.clone(),
+                        sql,
+                    },
+                )
+            }
+        };
+
+        if !self.bookmarks.iter().any(|b| b.target == target) {
+            self.bookmarks.insert(
+                0,
+                Bookmark {
+                    id: format!("bm-{ts}"),
+                    title: title.clone(),
+                    target,
+                },
+            );
+            if let Some(store) = &self.bookmark_store {
+                let _ = store.save(&self.bookmarks);
+            }
+            self.sync_native_menus(cx);
+        }
+        self.workspace.status_message = Some(locale.status_bookmarked(&title));
+        cx.notify();
+    }
+
+    pub(crate) fn open_bookmark(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(bm) = self.bookmarks.get(index).cloned() else {
+            return;
+        };
+        match bm.target {
+            BookmarkKind::Table {
+                conn_id,
+                database,
+                table,
+            } => {
+                self.preview_table(conn_id, database, table, window, cx);
+            }
+            BookmarkKind::Query {
+                conn_id,
+                database,
+                sql,
+            } => {
+                if let Some(cid) = conn_id {
+                    self.workspace.active_connection_id = Some(cid);
+                }
+                if let Some(db) = database {
+                    self.workspace.active_database = Some(db);
+                }
+                let tab_id = self.create_tab(bm.title, TabKind::Query, sql, window, cx);
+                self.active_tab_id = tab_id;
+                if let Some(tab) = self.tabs.iter().find(|t| t.id == tab_id) {
+                    tab.sql_editor.update(cx, |ed, cx| ed.focus(window, cx));
+                }
+                cx.notify();
+            }
+        }
+    }
+
+    pub(crate) fn delete_bookmark(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index < self.bookmarks.len() {
+            self.bookmarks.remove(index);
+            if let Some(store) = &self.bookmark_store {
+                let _ = store.save(&self.bookmarks);
+            }
+            self.sync_native_menus(cx);
+            cx.notify();
+        }
+    }
+}

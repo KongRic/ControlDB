@@ -1,0 +1,11 @@
+[package]
+name = "dbm-redis"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+dbm-core = { path = "../../dbm-core" }
+redis.workspace = true
+tokio.workspace = true

@@ -1,0 +1,37 @@
+# Rust build outputs (keep Cargo.lock tracked for binary app reproducibility)
+/target/
+**/*.rs.bk
+*.pdb
+
+# Packaging outputs
+/dist/
+*.dmg
+*.app/
+*.iconset/
+
+# Local test databases & exported dumps
+*.db
+*.sqlite
+*.sqlite3
+*.mdb
+*.accdb
+*.csv
+*.xlsx
+
+# Environment & secrets
+.env
+.env.*
+connections.json
+session.json
+history.json
+
+# OS & editor metadata
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
