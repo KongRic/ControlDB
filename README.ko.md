@@ -23,7 +23,12 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><strong>⬇️ 최신 버전 다운로드 (GitHub Releases)</strong></a>
+  <a href="../../releases/latest"><strong>다운로드 v0.2.0</strong></a> ·
+  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-macos-aarch64.dmg">macOS (Apple Silicon)</a> ·
+  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-macos-x86_64.dmg">macOS (Intel)</a> ·
+  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-linux-amd64.deb">Linux (.deb)</a> ·
+  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-linux-x86_64.tar.gz">Linux (.tar.gz)</a> ·
+  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-windows-x86_64.zip">Windows (.zip)</a>
 </p>
 
 ---
@@ -180,14 +185,15 @@ dbm/
 
 ## 다운로드
 
-[**GitHub Releases**](../../releases/latest) 하단의 **Assets**에서 플랫폼별 빌드 패키지를 바로 받을 수 있습니다:
+아래 링크에서 **v0.2.0** 플랫폼별 패키지를 바로 다운로드할 수 있습니다(이전 버전 및 `SHA256SUMS.txt`는 [**전체 릴리스**](../../releases) 참조):
 
-| 플랫폼 | 패키지 | 참고 |
+| 플랫폼 | 직접 다운로드 | 참고 |
 | :--- | :--- | :--- |
-| **macOS (Apple Silicon)** | `ControlDB-*-macos-aarch64.dmg` | Apple M 시리즈 (Gatekeeper 차단 시 `xattr -cr /Applications/ControlDB.app` 실행) |
-| **macOS (Intel)** | `ControlDB-*-macos-x86_64.dmg` | Intel Mac |
-| **Linux (x86_64)** | `ControlDB-*-linux-amd64.deb` / `.tar.gz` | Debian/Ubuntu는 `.deb` 설치, 기타 배포판은 `.tar.gz` 압축 해제 후 `./install.sh` 실행 |
-| **Windows (x86_64)** | `ControlDB-*-windows-x86_64.zip` | 포터블 버전 — 압축 해제 후 `ControlDB.exe` 실행 |
+| **macOS (Apple Silicon)** | [`ControlDB-0.2.0-macos-aarch64.dmg`](../../releases/download/v0.2.0/ControlDB-0.2.0-macos-aarch64.dmg) | Apple M 시리즈 (Gatekeeper 차단 시 `xattr -cr /Applications/ControlDB.app` 실행) |
+| **macOS (Intel)** | [`ControlDB-0.2.0-macos-x86_64.dmg`](../../releases/download/v0.2.0/ControlDB-0.2.0-macos-x86_64.dmg) | Intel Mac |
+| **Linux (Debian / Ubuntu)** | [`ControlDB-0.2.0-linux-amd64.deb`](../../releases/download/v0.2.0/ControlDB-0.2.0-linux-amd64.deb) | x86_64, `sudo dpkg -i`로 설치 |
+| **Linux (포터블)** | [`ControlDB-0.2.0-linux-x86_64.tar.gz`](../../releases/download/v0.2.0/ControlDB-0.2.0-linux-x86_64.tar.gz) | x86_64, 압축 해제 후 `./install.sh` 또는 `ControlDB` 실행 |
+| **Windows (x86_64)** | [`ControlDB-0.2.0-windows-x86_64.zip`](../../releases/download/v0.2.0/ControlDB-0.2.0-windows-x86_64.zip) | 포터블 버전 — 압축 해제 후 `ControlDB.exe` 실행 |
 
 ## 빠른 시작
 

@@ -23,7 +23,12 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><strong>⬇️ Neueste Version herunterladen (GitHub Releases)</strong></a>
+  <a href="../../releases/latest"><strong>Download v0.2.0</strong></a> ·
+  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-macos-aarch64.dmg">macOS (Apple Silicon)</a> ·
+  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-macos-x86_64.dmg">macOS (Intel)</a> ·
+  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-linux-amd64.deb">Linux (.deb)</a> ·
+  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-linux-x86_64.tar.gz">Linux (.tar.gz)</a> ·
+  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-windows-x86_64.zip">Windows (.zip)</a>
 </p>
 
 ---
@@ -180,14 +185,15 @@ dbm/
 
 ## Download
 
-Vorkompilierte Pakete findest du unter [**GitHub Releases**](../../releases/latest) (Abschnitt **Assets**):
+Lade die vorkompilierten **v0.2.0**-Pakete direkt über die Links unten herunter oder öffne [**Alle Releases**](../../releases) für ältere Versionen und `SHA256SUMS.txt`:
 
-| Plattform | Paket | Hinweise |
+| Plattform | Direkt-Download | Hinweise |
 | :--- | :--- | :--- |
-| **macOS (Apple Silicon)** | `ControlDB-*-macos-aarch64.dmg` | Apple-M-Chips; falls Gatekeeper blockiert, führe `xattr -cr /Applications/ControlDB.app` aus |
-| **macOS (Intel)** | `ControlDB-*-macos-x86_64.dmg` | Intel-Macs |
-| **Linux (x86_64)** | `ControlDB-*-linux-amd64.deb` / `.tar.gz` | `.deb` für Debian/Ubuntu oder `.tar.gz` entpacken und `./install.sh` ausführen |
-| **Windows (x86_64)** | `ControlDB-*-windows-x86_64.zip` | Portables Paket — entpacken und `ControlDB.exe` starten |
+| **macOS (Apple Silicon)** | [`ControlDB-0.2.0-macos-aarch64.dmg`](../../releases/download/v0.2.0/ControlDB-0.2.0-macos-aarch64.dmg) | Apple-M-Chips; falls Gatekeeper blockiert, führe `xattr -cr /Applications/ControlDB.app` aus |
+| **macOS (Intel)** | [`ControlDB-0.2.0-macos-x86_64.dmg`](../../releases/download/v0.2.0/ControlDB-0.2.0-macos-x86_64.dmg) | Intel-Macs |
+| **Linux (Debian / Ubuntu)** | [`ControlDB-0.2.0-linux-amd64.deb`](../../releases/download/v0.2.0/ControlDB-0.2.0-linux-amd64.deb) | x86_64, Installation per `sudo dpkg -i` |
+| **Linux (Portabel)** | [`ControlDB-0.2.0-linux-x86_64.tar.gz`](../../releases/download/v0.2.0/ControlDB-0.2.0-linux-x86_64.tar.gz) | x86_64, entpacken und `./install.sh` oder `ControlDB` direkt starten |
+| **Windows (x86_64)** | [`ControlDB-0.2.0-windows-x86_64.zip`](../../releases/download/v0.2.0/ControlDB-0.2.0-windows-x86_64.zip) | Portables Paket — entpacken und `ControlDB.exe` starten |
 
 ## Schnellstart
 

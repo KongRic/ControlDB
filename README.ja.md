@@ -23,7 +23,12 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><strong>⬇️ 最新版をダウンロード（GitHub Releases）</strong></a>
+  <a href="../../releases/latest"><strong>ダウンロード v0.2.0</strong></a> ·
+  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-macos-aarch64.dmg">macOS (Apple Silicon)</a> ·
+  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-macos-x86_64.dmg">macOS (Intel)</a> ·
+  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-linux-amd64.deb">Linux (.deb)</a> ·
+  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-linux-x86_64.tar.gz">Linux (.tar.gz)</a> ·
+  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-windows-x86_64.zip">Windows (.zip)</a>
 </p>
 
 ---
@@ -180,14 +185,15 @@ dbm/
 
 ## ダウンロード
 
-[**GitHub Releases**](../../releases/latest) の **Assets** から各 OS 向けビルド済みパッケージをダウンロードできます：
+以下から **v0.2.0** の各 OS 向けパッケージを直接ダウンロードできます（過去バージョンと `SHA256SUMS.txt` は [**Releases 一覧**](../../releases) を参照）：
 
-| プラットフォーム | パッケージ | 備考 |
+| プラットフォーム | ダウンロードリンク | 備考 |
 | :--- | :--- | :--- |
-| **macOS (Apple Silicon)** | `ControlDB-*-macos-aarch64.dmg` | Apple M シリーズ。初回起動がブロックされた場合は `xattr -cr /Applications/ControlDB.app` を実行 |
-| **macOS (Intel)** | `ControlDB-*-macos-x86_64.dmg` | Intel Mac |
-| **Linux (x86_64)** | `ControlDB-*-linux-amd64.deb` / `.tar.gz` | Debian/Ubuntu は `.deb`、その他は `.tar.gz` 展開後に `./install.sh` を実行 |
-| **Windows (x86_64)** | `ControlDB-*-windows-x86_64.zip` | ポータブル版：展開して `ControlDB.exe` を起動 |
+| **macOS (Apple Silicon)** | [`ControlDB-0.2.0-macos-aarch64.dmg`](../../releases/download/v0.2.0/ControlDB-0.2.0-macos-aarch64.dmg) | Apple M シリーズ。初回起動がブロックされた場合は `xattr -cr /Applications/ControlDB.app` を実行 |
+| **macOS (Intel)** | [`ControlDB-0.2.0-macos-x86_64.dmg`](../../releases/download/v0.2.0/ControlDB-0.2.0-macos-x86_64.dmg) | Intel Mac |
+| **Linux (Debian / Ubuntu)** | [`ControlDB-0.2.0-linux-amd64.deb`](../../releases/download/v0.2.0/ControlDB-0.2.0-linux-amd64.deb) | x86_64、`sudo dpkg -i` でインストール |
+| **Linux (ポータブル版)** | [`ControlDB-0.2.0-linux-x86_64.tar.gz`](../../releases/download/v0.2.0/ControlDB-0.2.0-linux-x86_64.tar.gz) | x86_64、展開後 `./install.sh` または `ControlDB` を直接実行 |
+| **Windows (x86_64)** | [`ControlDB-0.2.0-windows-x86_64.zip`](../../releases/download/v0.2.0/ControlDB-0.2.0-windows-x86_64.zip) | ポータブル版：展開して `ControlDB.exe` を起動 |
 
 ## クイックスタート
 

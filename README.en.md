@@ -23,7 +23,12 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><strong>⬇️ Download Latest Release (GitHub Releases)</strong></a>
+  <a href="../../releases/latest"><strong>Download v0.2.0</strong></a> ·
+  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-macos-aarch64.dmg">macOS (Apple Silicon)</a> ·
+  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-macos-x86_64.dmg">macOS (Intel)</a> ·
+  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-linux-amd64.deb">Linux (.deb)</a> ·
+  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-linux-x86_64.tar.gz">Linux (.tar.gz)</a> ·
+  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-windows-x86_64.zip">Windows (.zip)</a>
 </p>
 
 ---
@@ -180,14 +185,15 @@ dbm/
 
 ## Download
 
-Grab prebuilt binaries from [**GitHub Releases**](../../releases/latest) (expand **Assets** at the bottom of the release):
+Download **v0.2.0** prebuilt packages directly below, or browse [**All Releases**](../../releases) for previous versions and `SHA256SUMS.txt`:
 
-| Platform | Package | Notes |
+| Platform | Direct Download | Notes |
 | :--- | :--- | :--- |
-| **macOS (Apple Silicon)** | `ControlDB-*-macos-aarch64.dmg` | Apple M-series; if Gatekeeper blocks launch, run `xattr -cr /Applications/ControlDB.app` |
-| **macOS (Intel)** | `ControlDB-*-macos-x86_64.dmg` | Intel Macs |
-| **Linux (x86_64)** | `ControlDB-*-linux-amd64.deb` / `.tar.gz` | Install `.deb` on Debian/Ubuntu, or extract `.tar.gz` and run `./install.sh` |
-| **Windows (x86_64)** | `ControlDB-*-windows-x86_64.zip` | Portable bundle — extract and run `ControlDB.exe` |
+| **macOS (Apple Silicon)** | [`ControlDB-0.2.0-macos-aarch64.dmg`](../../releases/download/v0.2.0/ControlDB-0.2.0-macos-aarch64.dmg) | Apple M-series; if Gatekeeper blocks launch, run `xattr -cr /Applications/ControlDB.app` |
+| **macOS (Intel)** | [`ControlDB-0.2.0-macos-x86_64.dmg`](../../releases/download/v0.2.0/ControlDB-0.2.0-macos-x86_64.dmg) | Intel Macs |
+| **Linux (Debian / Ubuntu)** | [`ControlDB-0.2.0-linux-amd64.deb`](../../releases/download/v0.2.0/ControlDB-0.2.0-linux-amd64.deb) | x86_64, install with `sudo dpkg -i` |
+| **Linux (Portable)** | [`ControlDB-0.2.0-linux-x86_64.tar.gz`](../../releases/download/v0.2.0/ControlDB-0.2.0-linux-x86_64.tar.gz) | x86_64, extract and run `./install.sh` or `ControlDB` directly |
+| **Windows (x86_64)** | [`ControlDB-0.2.0-windows-x86_64.zip`](../../releases/download/v0.2.0/ControlDB-0.2.0-windows-x86_64.zip) | Portable bundle — extract and launch `ControlDB.exe` |
 
 ## Getting Started
 
