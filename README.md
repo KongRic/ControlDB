@@ -22,6 +22,10 @@
   <a href="README.fr.md">Français</a>
 </p>
 
+<p align="center">
+  <a href="../../releases/latest"><strong>⬇️ 下载最新版本（GitHub Releases）</strong></a>
+</p>
+
 ---
 
 ## 界面预览
@@ -177,6 +181,17 @@ dbm/
         ├── dbm-sqlite/                # SQLite
         └── dbm-access/                # Microsoft Access
 ```
+
+## 下载安装
+
+前往 [**GitHub Releases**](../../releases/latest) 直接下载对应平台的预编译安装包（展开页面底部的 **Assets**）：
+
+| 平台 | 安装包 | 说明 |
+| :--- | :--- | :--- |
+| **macOS (Apple Silicon)** | `ControlDB-*-macos-aarch64.dmg` | M1 / M2 / M3 / M4 芯片；若首次打开被拦截请执行 `xattr -cr /Applications/ControlDB.app` |
+| **macOS (Intel)** | `ControlDB-*-macos-x86_64.dmg` | Intel Mac |
+| **Linux (x86_64)** | `ControlDB-*-linux-amd64.deb` / `.tar.gz` | Debian/Ubuntu 直接安装 `.deb`，其他发行版解压 `.tar.gz` 运行 `./install.sh` |
+| **Windows (x86_64)** | `ControlDB-*-windows-x86_64.zip` | 绿色便携版，解压后双击 `ControlDB.exe` 即可运行 |
 
 ## 快速开始
 

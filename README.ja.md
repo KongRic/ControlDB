@@ -22,6 +22,10 @@
   <a href="README.de.md">Deutsch</a>
 </p>
 
+<p align="center">
+  <a href="../../releases/latest"><strong>⬇️ 最新版をダウンロード（GitHub Releases）</strong></a>
+</p>
+
 ---
 
 ## 画面プレビュー
@@ -173,6 +177,17 @@ dbm/
         ├── dbm-sqlite/                # SQLite
         └── dbm-access/                # Microsoft Access
 ```
+
+## ダウンロード
+
+[**GitHub Releases**](../../releases/latest) の **Assets** から各 OS 向けビルド済みパッケージをダウンロードできます：
+
+| プラットフォーム | パッケージ | 備考 |
+| :--- | :--- | :--- |
+| **macOS (Apple Silicon)** | `ControlDB-*-macos-aarch64.dmg` | Apple M シリーズ。初回起動がブロックされた場合は `xattr -cr /Applications/ControlDB.app` を実行 |
+| **macOS (Intel)** | `ControlDB-*-macos-x86_64.dmg` | Intel Mac |
+| **Linux (x86_64)** | `ControlDB-*-linux-amd64.deb` / `.tar.gz` | Debian/Ubuntu は `.deb`、その他は `.tar.gz` 展開後に `./install.sh` を実行 |
+| **Windows (x86_64)** | `ControlDB-*-windows-x86_64.zip` | ポータブル版：展開して `ControlDB.exe` を起動 |
 
 ## クイックスタート
 

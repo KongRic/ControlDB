@@ -22,6 +22,10 @@
   <a href="README.de.md">Deutsch</a>
 </p>
 
+<p align="center">
+  <a href="../../releases/latest"><strong>⬇️ Download Latest Release (GitHub Releases)</strong></a>
+</p>
+
 ---
 
 ## Screenshots
@@ -173,6 +177,17 @@ dbm/
         ├── dbm-sqlite/                # SQLite
         └── dbm-access/                # Microsoft Access
 ```
+
+## Download
+
+Grab prebuilt binaries from [**GitHub Releases**](../../releases/latest) (expand **Assets** at the bottom of the release):
+
+| Platform | Package | Notes |
+| :--- | :--- | :--- |
+| **macOS (Apple Silicon)** | `ControlDB-*-macos-aarch64.dmg` | Apple M-series; if Gatekeeper blocks launch, run `xattr -cr /Applications/ControlDB.app` |
+| **macOS (Intel)** | `ControlDB-*-macos-x86_64.dmg` | Intel Macs |
+| **Linux (x86_64)** | `ControlDB-*-linux-amd64.deb` / `.tar.gz` | Install `.deb` on Debian/Ubuntu, or extract `.tar.gz` and run `./install.sh` |
+| **Windows (x86_64)** | `ControlDB-*-windows-x86_64.zip` | Portable bundle — extract and run `ControlDB.exe` |
 
 ## Getting Started
 
