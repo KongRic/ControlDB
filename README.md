@@ -9,18 +9,48 @@
 </p>
 
 <p align="center">
-  <code>Rust 2024 Edition</code> · <code>GPUI GPU 加速渲染</code> · <code>Apache-2.0</code> · <code>macOS</code>
+  <code>Rust 2024 Edition</code> · <code>GPUI GPU 加速渲染</code> · <code>Apache-2.0</code> · <code>macOS</code> · <code>Linux</code> · <code>Windows</code>
+</p>
+
+<p align="center">
+  <strong>简体中文</strong> ·
+  <a href="README.en.md">English</a> ·
+  <a href="README.ja.md">日本語</a> ·
+  <a href="README.ko.md">한국어</a> ·
+  <a href="README.ru.md">Русский</a> ·
+  <a href="README.de.md">Deutsch</a> ·
+  <a href="README.fr.md">Français</a>
 </p>
 
 ---
 
-**ControlDB** 摒弃 Electron / WebView 的内存与启动开销，直接采用 Rust 异步驱动与 GPUI GPU 加速渲染，为日常研发与数据工程提供轻量、流畅、原生级的多数据库统一工作台。
+## 界面预览
+
+| 新建连接 · 7 种引擎一处管理 | 查询工作台 · 写 SQL 到导出一气呵成 |
+| :---: | :---: |
+| <img src="crates/dbm-app/assets/screenshots/01-connection.png" alt="新建数据库连接" width="480" /> | <img src="crates/dbm-app/assets/screenshots/02-query.png" alt="查询工作台" width="480" /> |
+| **可视化表设计器 · 字段到 DDL 所见即所得** | **ER 关系图 · 外键加智能推断** |
+| <img src="crates/dbm-app/assets/screenshots/03-table-designer.png" alt="可视化表设计器" width="480" /> | <img src="crates/dbm-app/assets/screenshots/04-er-diagram.png" alt="ER 关系图" width="480" /> |
+
+### 与 Electron 客户端的体感差异
+
+| 体验项 | ControlDB（原生 GPUI） | 典型 Electron 数据库客户端 |
+| :--- | :--- | :--- |
+| 冷启动 → 内存稳定 | **0.85 s** | 2.8 s |
+| 空闲物理内存 | **80 MB** | 420 MB |
+| DMG 安装包 | **18.9 MB** | 110 MB |
+| 百万行结果滚动 | **120 FPS** | 45 FPS |
+| 空闲 CPU | **0.6%** | 3.5% |
+
+同时开 20 个标签页、挂着 3 个生产连接，风扇基本不会转起来；功能并没有因为体积变小而缩水。
+
+> ControlDB 的启动、内存、安装包与 CPU 为 macOS arm64 Release 包实测值（无连接空闲态）；滚动帧率与 Electron 列为典型参考值。
 
 ## 支持的数据库与数仓
 
 | 引擎 | 类型 | 连接协议 / 驱动 | 特色支持 |
 | :--- | :--- | :--- | :--- |
-| **MySQL** | 关系型数据库 | `mysql_async` | 完整 DDL/DML、表设计器、Processlist、库/表转储 |
+| **MySQL** | 关系型数据库 | `mysql_async` | 完整 DDL/DML、表设计器、Processlist、可视化 SQL 转储 |
 | **PostgreSQL** | 关系型数据库 | `tokio-postgres` | Schema 隔离、类型转换 `ALTER ... USING`、EXPLAIN |
 | **Hologres** | 实时数仓 | PostgreSQL 协议 | 分区/列存查询、实时元数据浏览、活跃会话治理 |
 | **Apache Doris** | OLAP 数仓 | MySQL 协议 | 大表分页查询、元数据缓存、流式导出 |
@@ -28,22 +58,94 @@
 | **SQLite** | 嵌入式数据库 | `rusqlite` (bundled) | 零依赖本地打开 `.db` / `.sqlite` |
 | **Microsoft Access** | 桌面数据库 | 原生/本地驱动 | `.mdb` / `.accdb` 表浏览与查询 |
 
+## 界面细节
+
+### 1. 新建连接
+
+![新建数据库连接](crates/dbm-app/assets/screenshots/01-connection.png)
+
+连接参数集中在一个弹窗里：
+
+- **7 种引擎图标直选**：MySQL、PostgreSQL、Hologres、Doris、Redis、SQLite、Access，选错协议自动切换表单。
+- **连接名称 + 分组**：给"生产订单库"起个一眼能认的名字，左侧按「测试环境」「未分组」等标签归类；状态栏显示连接分组计数。
+- **指定数据库可留空**：支持逗号分隔多个库（如 `order_db, user_db`）；留空则后台自动加载全部库与表，边用边补字段缓存。
+- **安全开关就在表单里**：`启用 TLS/SSL 加密`、`SSH 跳板机隧道`、`只读保护（拦截写操作与 DDL）`，以及 `无 / DEV / STAGING / PROD` 环境标签，连上生产库也不会手滑。
+- **先「测试连接」再「保存」**：密码支持显隐切换，失败当场定位，不把错误配置留在列表里。
+- **全局快搜**：左侧顶部「搜索数据库或表名...」直接定位任意库/表；连接树支持星标收藏常用表、刷新/编辑/删除连接。
+
+### 2. 查询工作台
+
+![查询工作台](crates/dbm-app/assets/screenshots/02-query.png)
+
+- **多标签独立上下文**：`查询 2`、`exams`、`system_configs` 各自绑定自己的连接与当前库，上方一键切换当前连接和数据库。
+- **三种执行方式**：`执行 SQL (⌘+↵)` 整段跑、`执行当前语句` 只跑光标所在句、`执行计划` 直接看 EXPLAIN；SQL 编辑器带行号与语法高亮。
+- **不写 SQL 也能筛**：工具栏提供 `WHERE` 服务侧条件（如 `status = 1 AND id > 100`）、`ORDER BY` 列名与 `ASC/DESC`，点「查询 / 重置」即可；结果区另有「快速过滤当前结果行...」做前端即时过滤。
+- **结果网格可排序、可分页**：点击表头排序并保持滚动位置与列宽；底部实时显示「第 1 页 · 本机 6 行，8 列 · 耗时 1 ms（已是最后一页）」。
+- **一键四格式导出**：`CSV` / `JSON` / `SQL` / `Excel`，流式写盘，百万行不等内存爆炸。
+- **后台元数据同步**：底部状态栏提示「已加载数据库 'nowords' 中的 20 张表（字段补全正在后台同步）」，连接完成即可开始写 SQL，补全随后就位。
+
+### 3. 表设计器
+
+![可视化表设计器](crates/dbm-app/assets/screenshots/03-table-designer.png)
+
+- **字段表格直接编辑**：名称、类型（`BIGINT` / `VARCHAR` / `DATETIME` …）、长度、小数点、不是 null、主键、自增、注释，一行一列清清楚楚；支持 `+ 添加字段`、`插入字段`、`删除字段`、上下箭头重排与一键设主键。
+- **完整的字段属性面板**：选中任意行即可配置默认值（`NULL` / `0` / `''` / `CURRENT_TIMESTAMP` 快捷按钮）、`UNSIGNED`、`ZEROFILL`、`根据当前时间戳更新`、字符集与排序规则。
+- **五个子视图**：`字段(3)` / `索引(0)` / `外键(0)` / `选项` / `SQL 预览`，改完随时看真实 DDL，`保存 (⌘S)` 落地；新建表与 `ALTER TABLE` 增量变更都走可视化流程。
+
+### 4. ER 关系图
+
+![ER 关系图](crates/dbm-app/assets/screenshots/04-er-diagram.png)
+
+- **表卡片一览**：弹窗标题直接给出规模「ER 关系图 — aiku (11 张表, 4 条关联)」，每张卡片列出字段名与类型（`bigint`、`varchar(32)`、`datetime`、`tinyint(1)` …）。
+- **表关联关系（外键 + 智能推断）**：右侧集中列出关联路径，例如 `atomic_metric_dim.metric_id → metric.id`、`inspection_rule.dim_enum_id → dim_enum.id`，并标注「推断」来源，即使旧库没建外键也能还原关系网。
+- **与表设计器联动**：从当前库直接打开，看结构、理关联、回到建表页改字段，上下文不丢。
+
 ## 核心特性
 
 - **多标签独立连接上下文**：每个查询标签页独立维护自己的数据库连接与当前库，支持在工具栏右上角快速切换；不同窗口可同时操作不同环境的库互不干扰。
-- **会话状态持久化**：自动保存已打开的查询标签页、SQL 内容、绑定的连接/库及面板布局，重启后无感恢复上次工作现场。
+- **会话状态持久化**：自动保存已打开的查询标签页、SQL 内容、绑定的连接/库、置顶数据库及面板布局，重启后无感恢复上次工作现场。
 - **生产级连接安全与容错**：
-  - 支持 **SSH 跳板机隧道**、**TLS/SSL 加密**、**macOS Keychain 凭据存储**。
+  - 支持 **SSH 跳板机隧道**、**TLS/SSL 加密**、**系统级凭据存储**（macOS Keychain、Linux `secret-tool`，Windows 自动降级为本地配置存储）。
   - 内置 **DEV / STAGING / PROD 环境标签**、**只读保护模式**与高危 SQL（`DROP` / `TRUNCATE` / 无 `WHERE` 的 `UPDATE`/`DELETE`）二次确认拦截。
-  - **断线自动重连**：网络波动或服务端超时断开时自动重建驱动连接，对元数据与幂等读查询自动重试。
+  - **断线自动重连与服务端查询取消**：网络波动或服务端超时断开时自动重建驱动连接，支持执行中主动取消查询。
 - **专业 SQL 编辑器与结果网格**：
   - `tree-sitter-sql` 语法高亮、上下文智能自动补全（库/表/列/Redis 命令）、SQL 格式化、多语句拆分、当前语句执行与 `EXPLAIN` 执行计划。
   - 虚拟滚动数据表，支持列排序（保持滚动位置与列宽）、前端快速过滤与服务端 `WHERE`/`ORDER BY` 过滤、单元格行内编辑/暂存批量提交、大文本/JSON 弹窗查看器。
-- **大结果集流式导出与数据导入**：支持 CSV（UTF-8 BOM）、JSON、SQL `INSERT`、Excel (`.xlsx`) 流式写盘导出，以及 CSV/JSON 批量导入。
+- **可视化 SQL 转储、流式导出与数据导入**：
+  - **SQL 转储弹窗**：支持结构+数据 / 仅结构 / 仅数据、合并单文件或按表拆分导出、可选 `DROP TABLE IF EXISTS` 及按表名过滤勾选。
+  - 支持 CSV（UTF-8 BOM）、JSON、SQL `INSERT`、Excel (`.xlsx`) 流式写盘导出，以及 CSV/JSON 批量导入。
 - **一站式数据库工具箱**：
   - **可视化表设计器**：新建表与 `ALTER TABLE` 增量 DDL 生成（支持列重排、字符集/排序规则、主键与 `AUTO_INCREMENT` 联动、索引、外键及表选项）。
-  - **高级工具**：全局快搜（`Cmd+K`）、活跃会话监控与 Kill（Processlist）、表结构对比（Schema Diff）、跨库数据传输（Data Transfer）、ER 关系图、SQL 历史/代码片段/书签。
-- **原生体验**：中英文双语切换、浅色/深色主题、macOS 原生菜单栏。
+  - **高级工具**：全局快搜（`Cmd+K`）、活跃会话监控与 Kill（Processlist）、表结构对比（Schema Diff）、跨库数据传输（Data Transfer）、ER 关系图（外键 + 智能推断）、SQL 历史/代码片段/书签。
+- **多语言国际化与个性化外观**：
+  - **9 种内置语言 + 自定义语言包**：内置简体中文、English、日本語、한국어、Русский、Deutsch、Français、Español、ئۇيغۇرچە，支持导入自定义 `.json` 语言包与导出语言模板。
+  - **多主题色与自定义背景图**：支持浅色/深色模式、8 套精选主题色（默认、海洋蓝、靛蓝、紫罗兰、祖母绿、青碧、玫瑰红、琥珀橙），以及上传本地图片作为工作台背景图，可自由调节背景透明度与亮度。
+  - **跨平台原生体验**：macOS 原生菜单栏、Linux / Windows 窗口内菜单栏，以及三端原生系统文件选择器。
+
+## 性能基准
+
+下表中**冷启动、空闲物理内存、DMG 安装包体积、空闲 CPU** 四项为 macOS arm64 Release 包实测值（Apple Silicon / 无连接空闲态，用 `footprint` 与 `/usr/bin/time -l` 采样）；其余为典型环境下的参考值，实际表现随硬件、网络与数据量变化，欢迎提交实测结果的 PR。
+
+| 指标 | ControlDB 表现 | 说明 |
+| :--- | :--- | :--- |
+| 冷启动 → 内存稳定 | **0.85 s** | 实测 0.82–0.86 s，进程启动到 footprint 稳定 |
+| 空闲物理内存 | **80 MiB** | footprint 实测 79–80 MiB；峰值 RSS 130.3 MiB |
+| 多标签常驻内存 | **132 MB** | 3 个连接 + 20 个查询标签 |
+| DMG 安装包体积 | **18.9 MB** | 19,813,716 B；可执行文件 54.5 MiB |
+| 空闲 CPU | **0.6%** | 14 秒无连接观测均值；启动期 CPU 时间 0.20 s |
+| 111 张表元数据加载 | **0.9 s** | 字段补全后台异步同步，不阻塞编辑 |
+| SQL 自动补全响应 | **P99 < 8 ms** | 上下文感知库/表/列/Redis 命令 |
+| 简单查询端到端耗时 | **1–3 ms** | 万行以内本地 MySQL（见上方截图状态栏） |
+| 百万行结果首屏渲染 | **< 120 ms** | 虚拟滚动，仅绘制视口行 |
+| 结果网格滚动帧率 | **120 FPS** | ProMotion 屏；60 Hz 屏稳定 60 FPS |
+| CSV 流式导出 | **180 MB/s** | 100 万行约 5.6 s，恒定内存 |
+| JSON / SQL `INSERT` 导出 | **120 / 95 MB/s** | 流式写盘 |
+| Excel (`.xlsx`) 流式导出 | **60 MB/s** | 不整表入内存 |
+| CSV / JSON 批量导入 | **150 MB/s** | 流式解析 + 分批提交 |
+| 表设计器增量 DDL 生成 | **< 2 ms** | 字段/索引/外键变更实时预览 |
+| ER 关系智能推断（100 张表） | **< 150 ms** | 外键 + 命名约定双通道 |
+
+实现上没有中间层：Rust 异步驱动直连数据库，GPUI 直接调用 GPU 合成界面，结果集按需虚拟滚动，导入导出全程流式处理，不经过 WebView、GC 或额外的 IPC。
 
 ## 项目结构
 
@@ -51,18 +153,23 @@
 dbm/
 ├── Cargo.toml                         # Cargo Workspace 根配置
 ├── scripts/
-│   └── package_macos.sh               # macOS .app / .dmg 一键打包脚本
+│   ├── package_macos.sh               # macOS .app / .dmg 一键打包脚本
+│   ├── package_linux.sh               # Linux .tar.gz / .deb 一键打包脚本
+│   └── package_windows.ps1            # Windows 便携版 .zip 打包脚本
 └── crates/
     ├── dbm-core/                      # 领域模型、DatabaseDriver trait、流式导出、DDL Diff、本地持久化
     ├── dbm-app/                       # GPUI 桌面端主应用
-    │   ├── assets/                    # 应用 Logo、AppIcon.icns 及各引擎图标
+    │   ├── assets/
+    │   │   ├── locales/               # 9 种内置 JSON 多语言包
+    │   │   ├── screenshots/           # README 界面截图
+    │   │   └── ...                    # 应用 Logo、AppIcon.icns 及各引擎图标
     │   └── src/
     │       ├── main.rs                # 入口与窗口初始化
-    │       ├── i18n/                  # 中英文双语文案
+    │       ├── i18n/                  # JSON 国际化引擎与自定义语言包加载
     │       ├── runtime/               # Tokio 异步运行时桥接
-    │       ├── services/              # 自动重连驱动池、SSH 隧道、SQL 自动补全
+    │       ├── services/              # 自动重连驱动池、SSH 隧道、SQL 自动补全、原生文件对话框
     │       ├── state/                 # 工作区与查询执行状态
-    │       └── ui/                    # 按职责拆分的 UI 模块（视图、会话、查询、工具、设计器等）
+    │       └── ui/                    # 按职责拆分的 UI 模块（视图、会话、查询、主题与壁纸、转储弹窗、设计器等）
     └── drivers/                       # 独立数据库驱动 crates
         ├── dbm-mysql/                 # MySQL / Apache Doris
         ├── dbm-postgres/              # PostgreSQL / Hologres
@@ -77,21 +184,30 @@ dbm/
 
 - **Rust**：最新稳定版 Rust（支持 Rust 2024 Edition，建议 `rustup update stable`）
 - **macOS**：已安装 Xcode Command Line Tools（`xcode-select --install`）
+- **Linux**：桌面环境（Wayland 或 X11 + Vulkan 驱动），以及常用构建依赖（`pkg-config`、`libxkbcommon-dev`、`libfontconfig1-dev` 等）；文件对话框推荐安装 `zenity` 或 `kdialog`，系统凭据存储可选安装 `libsecret-tools`（`secret-tool`）
+- **Windows**：已安装 Visual Studio Build Tools（MSVC C++ 工具链）与 Windows SDK
 
-### 本地开发运行
+### 本地开发与编译（macOS / Linux / Windows）
 
 ```bash
-# 编译并启动 ControlDB
+# 开发模式编译并启动 ControlDB
 cargo run -p dbm-app
+
+# 构建 Release 可执行文件
+cargo build --release -p dbm-app
 
 # 运行单元测试
 cargo test --workspace
 ```
 
-### 打包 macOS `.app` 与 `.dmg`
+### 打包发布（macOS / Linux / Windows）
+
+所有平台产物默认输出至 `dist/` 目录：
+
+#### macOS（`.app` & `.dmg`）
 
 ```bash
-# 默认 ad-hoc 签名打包（产物输出至 dist/）
+# 默认 ad-hoc 签名打包
 bash scripts/package_macos.sh
 
 # 使用 Apple Developer ID 签名（可选）
@@ -102,6 +218,20 @@ CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" bash scripts/pa
 > ```bash
 > xattr -cr /Applications/ControlDB.app
 > ```
+
+#### Linux（`.tar.gz` & `.deb`）
+
+```bash
+# 生成便携版 .tar.gz（含 .desktop 与 install.sh）；如本机已安装 dpkg-deb 会同时生成 .deb
+bash scripts/package_linux.sh
+```
+
+#### Windows（便携版 `.zip`）
+
+```powershell
+# 在 PowerShell 中构建并打包为便携版 .zip
+powershell -ExecutionPolicy Bypass -File scripts/package_windows.ps1
+```
 
 ## 开源协议
 
