@@ -1315,3 +1315,313 @@ pub fn group_redis_keys(keys: &[String], delimiter: char) -> Vec<RedisKeyGroup> 
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{ColumnMeta, TableOptionsDef};
+
+    fn col(name: &str, data_type: &str) -> TableColumnDef {
+        TableColumnDef {
+            name: name.to_string(),
+            data_type: data_type.to_string(),
+            nullable: true,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn parse_column_type_parts_handles_modifiers_and_precision() {
+        assert_eq!(
+            parse_column_type_parts("decimal(10, 2) unsigned"),
+            (
+                "DECIMAL".to_string(),
+                "10".to_string(),
+                "2".to_string(),
+                true,
+                false
+            )
+        );
+        assert_eq!(
+            parse_column_type_parts("int(11) UNSIGNED ZEROFILL"),
+            (
+                "INT".to_string(),
+                "11".to_string(),
+                String::new(),
+                true,
+                true
+            )
+        );
+        assert_eq!(
+            parse_column_type_parts("varchar(255)"),
+            (
+                "VARCHAR".to_string(),
+                "255".to_string(),
+                String::new(),
+                false,
+                false
+            )
+        );
+        assert_eq!(
+            parse_column_type_parts("text"),
+            (
+                "TEXT".to_string(),
+                String::new(),
+                String::new(),
+                false,
+                false
+            )
+        );
+    }
+
+    #[test]
+    fn diff_mysql_pk_auto_increment_change_strips_ai_before_drop_pk() {
+        let mut id_orig = col("id", "BIGINT");
+        id_orig.nullable = false;
+        id_orig.primary_key = true;
+        id_orig.auto_increment = true;
+
+        let mut code_orig = col("code", "VARCHAR");
+        code_orig.length = "32".to_string();
+        code_orig.nullable = false;
+
+        let original = TableDesignSpec {
+            table_name: "users".to_string(),
+            columns: vec![id_orig, code_orig],
+            ..Default::default()
+        };
+
+        let mut id_new = col("id", "BIGINT");
+        id_new.nullable = false;
+        id_new.primary_key = false;
+        id_new.auto_increment = false;
+
+        let mut code_new = col("code", "VARCHAR");
+        code_new.length = "32".to_string();
+        code_new.nullable = false;
+        code_new.primary_key = true;
+
+        let updated = TableDesignSpec {
+            table_name: "users".to_string(),
+            columns: vec![id_new, code_new],
+            ..Default::default()
+        };
+
+        let ddl = diff_table_specs_ddl(DatabaseKind::MySql, "app", &original, &updated);
+        let strip_pos = ddl
+            .iter()
+            .position(|s| s.contains("MODIFY COLUMN `id` BIGINT NOT NULL;") && !s.contains("AUTO_INCREMENT"))
+            .expect("should strip AUTO_INCREMENT before DROP PRIMARY KEY");
+        let drop_pk_pos = ddl
+            .iter()
+            .position(|s| s == "ALTER TABLE `app`.`users` DROP PRIMARY KEY;")
+            .expect("should drop old primary key");
+        let add_pk_pos = ddl
+            .iter()
+            .position(|s| s == "ALTER TABLE `app`.`users` ADD PRIMARY KEY (`code`);")
+            .expect("should add new primary key");
+
+        assert!(strip_pos < drop_pk_pos);
+        assert!(drop_pk_pos < add_pk_pos);
+    }
+
+    #[test]
+    fn diff_mysql_add_drop_modify_columns() {
+        let mut name_orig = col("name", "VARCHAR");
+        name_orig.length = "50".to_string();
+
+        let original = TableDesignSpec {
+            table_name: "users".to_string(),
+            columns: vec![col("id", "BIGINT"), col("legacy", "INT"), name_orig],
+            ..Default::default()
+        };
+
+        let mut name_new = col("name", "VARCHAR");
+        name_new.length = "100".to_string();
+        name_new.nullable = false;
+        name_new.comment = "display name".to_string();
+
+        let mut email_new = col("email", "VARCHAR");
+        email_new.length = "120".to_string();
+
+        let updated = TableDesignSpec {
+            table_name: "users".to_string(),
+            columns: vec![col("id", "BIGINT"), name_new, email_new],
+            options: TableOptionsDef::default(),
+            ..Default::default()
+        };
+
+        let ddl = diff_table_specs_ddl(DatabaseKind::MySql, "app", &original, &updated);
+        assert!(ddl.contains(&"ALTER TABLE `app`.`users` DROP COLUMN `legacy`;".to_string()));
+        assert!(ddl.contains(
+            &"ALTER TABLE `app`.`users` MODIFY COLUMN `name` VARCHAR(100) NOT NULL COMMENT 'display name';".to_string()
+        ));
+        assert!(ddl.contains(
+            &"ALTER TABLE `app`.`users` ADD COLUMN `email` VARCHAR(120);".to_string()
+        ));
+    }
+
+    #[test]
+    fn diff_postgres_type_cast_nullability_and_comment() {
+        let mut score_orig = col("score", "VARCHAR");
+        score_orig.length = "32".to_string();
+
+        let original = TableDesignSpec {
+            table_name: "public.scores".to_string(),
+            columns: vec![score_orig],
+            ..Default::default()
+        };
+
+        let mut score_new = col("score", "INTEGER");
+        score_new.nullable = false;
+        score_new.comment = "points".to_string();
+
+        let updated = TableDesignSpec {
+            table_name: "public.scores".to_string(),
+            columns: vec![score_new],
+            ..Default::default()
+        };
+
+        let ddl = diff_table_specs_ddl(DatabaseKind::PostgreSql, "app", &original, &updated);
+        assert!(ddl.contains(
+            &"ALTER TABLE \"public\".\"scores\" ALTER COLUMN \"score\" TYPE INTEGER USING \"score\"::INTEGER;".to_string()
+        ));
+        assert!(ddl.contains(
+            &"ALTER TABLE \"public\".\"scores\" ALTER COLUMN \"score\" SET NOT NULL;".to_string()
+        ));
+        assert!(ddl.contains(
+            &"COMMENT ON COLUMN \"public\".\"scores\".\"score\" IS 'points';".to_string()
+        ));
+    }
+
+    #[test]
+    fn compute_column_stats_distinguishes_numeric_and_mixed_text() {
+        let result = QueryResult {
+            columns: vec![
+                ColumnMeta {
+                    name: "amount".to_string(),
+                    type_name: "INT".to_string(),
+                },
+                ColumnMeta {
+                    name: "contact_name".to_string(),
+                    type_name: "VARCHAR".to_string(),
+                },
+            ],
+            rows: vec![
+                vec![CellValue::Int(10), CellValue::Text("Alice".to_string())],
+                vec![CellValue::Int(20), CellValue::Text("1".to_string())],
+                vec![CellValue::Null, CellValue::Text("Bob".to_string())],
+                vec![CellValue::Int(30), CellValue::Null],
+            ],
+            affected_rows: 0,
+            elapsed_ms: 1,
+            executed_sql: "SELECT amount, contact_name FROM t;".to_string(),
+        };
+
+        let num_stats = compute_column_stats(&result, 0).expect("amount stats");
+        assert_eq!(num_stats.total_rows, 4);
+        assert_eq!(num_stats.non_null_count, 3);
+        assert_eq!(num_stats.null_count, 1);
+        assert_eq!(num_stats.distinct_count, 3);
+        assert_eq!(num_stats.numeric_count, 3);
+        assert!((num_stats.sum - 60.0).abs() < 1e-9);
+        assert!((num_stats.avg - 20.0).abs() < 1e-9);
+        assert_eq!(num_stats.min_num, Some(10.0));
+        assert_eq!(num_stats.max_num, Some(30.0));
+
+        let text_stats = compute_column_stats(&result, 1).expect("contact_name stats");
+        assert_eq!(text_stats.non_null_count, 3);
+        assert_eq!(text_stats.null_count, 1);
+        assert_eq!(text_stats.numeric_count, 1);
+        assert!(text_stats.numeric_count < text_stats.non_null_count);
+    }
+
+    #[test]
+    fn infer_er_relations_combines_explicit_and_inferred_without_duplicates() {
+        let mut tables_cols = HashMap::new();
+        tables_cols.insert(
+            "orders".to_string(),
+            vec![
+                ColumnInfo {
+                    name: "id".to_string(),
+                    data_type: "BIGINT".to_string(),
+                    comment: String::new(),
+                },
+                ColumnInfo {
+                    name: "user_id".to_string(),
+                    data_type: "BIGINT".to_string(),
+                    comment: String::new(),
+                },
+                ColumnInfo {
+                    name: "company_id".to_string(),
+                    data_type: "BIGINT".to_string(),
+                    comment: String::new(),
+                },
+            ],
+        );
+        tables_cols.insert(
+            "users".to_string(),
+            vec![ColumnInfo {
+                name: "id".to_string(),
+                data_type: "BIGINT".to_string(),
+                comment: String::new(),
+            }],
+        );
+        tables_cols.insert(
+            "company".to_string(),
+            vec![ColumnInfo {
+                name: "id".to_string(),
+                data_type: "BIGINT".to_string(),
+                comment: String::new(),
+            }],
+        );
+
+        let explicit = vec![(
+            "orders".to_string(),
+            "user_id".to_string(),
+            "users".to_string(),
+            "id".to_string(),
+        )];
+        let rels = infer_er_relations(&tables_cols, &explicit);
+        assert_eq!(rels.len(), 2);
+        assert_eq!(
+            rels[0],
+            ErRelation {
+                from_table: "orders".to_string(),
+                from_col: "user_id".to_string(),
+                to_table: "users".to_string(),
+                to_col: "id".to_string(),
+                inferred: false,
+            }
+        );
+        assert_eq!(
+            rels[1],
+            ErRelation {
+                from_table: "orders".to_string(),
+                from_col: "company_id".to_string(),
+                to_table: "company".to_string(),
+                to_col: "id".to_string(),
+                inferred: true,
+            }
+        );
+    }
+
+    #[test]
+    fn group_redis_keys_groups_by_prefix_and_root() {
+        let keys = vec![
+            "user:2".to_string(),
+            "user:1".to_string(),
+            "plain_key".to_string(),
+            "cache:a".to_string(),
+        ];
+        let groups = group_redis_keys(&keys, ':');
+        assert_eq!(groups.len(), 3);
+        assert_eq!(groups[0].prefix, "(root)");
+        assert_eq!(groups[0].keys, vec!["plain_key"]);
+        assert_eq!(groups[1].prefix, "cache");
+        assert_eq!(groups[1].keys, vec!["cache:a"]);
+        assert_eq!(groups[2].prefix, "user");
+        assert_eq!(groups[2].keys, vec!["user:1", "user:2"]);
+    }
+}
+

@@ -32,6 +32,23 @@ pub trait DatabaseDriver: Send + Sync {
     /// Execute a SQL statement, optionally scoped to a specific database.
     async fn execute_query(&self, database: Option<&str>, sql: &str) -> DbmResult<QueryResult>;
 
+    /// Execute a SQL statement tagged with a caller-assigned `query_id` so that
+    /// `cancel_query(query_id)` can abort the running statement on the database server.
+    async fn execute_query_with_id(
+        &self,
+        database: Option<&str>,
+        sql: &str,
+        _query_id: u64,
+    ) -> DbmResult<QueryResult> {
+        self.execute_query(database, sql).await
+    }
+
+    /// Request server-side cancellation for an in-flight query started with `query_id`
+    /// (e.g., `KILL QUERY` on MySQL/Doris or `CancelToken` on PostgreSQL/Hologres).
+    async fn cancel_query(&self, _query_id: u64) -> DbmResult<()> {
+        Ok(())
+    }
+
     /// Close pooled resources cleanly.
     async fn close(&self) -> DbmResult<()>;
 }

@@ -12,6 +12,15 @@ use crate::services::{COMPLETION_VISIBLE_ROWS, CompletionKind};
 use crate::state::QueryExecutionState;
 use crate::ui::app_view::{DbmApp, TabKind};
 
+fn format_stat_num(v: f64) -> String {
+    if (v - v.round()).abs() < 1e-9 && v.abs() < 1e15 {
+        format!("{}", v.round() as i64)
+    } else {
+        let s = format!("{v:.2}");
+        s.trim_end_matches('0').trim_end_matches('.').to_string()
+    }
+}
+
 impl DbmApp {
     pub(crate) fn render_sql_workspace(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let locale = self.workspace.locale;
@@ -84,7 +93,86 @@ impl DbmApp {
 
         let completion_popup = self.render_completion_popup(cx);
 
+        let gutter_run_btn = if !is_running && active_conn_id.is_some() {
+            active_editor.as_ref().and_then(|ed| {
+                let state = ed.read(cx);
+                let sql_val = state.value();
+                let sql: &str = &sql_val;
+                if sql.trim().is_empty() {
+                    return None;
+                }
+                let sel = state.selected_range();
+                let (lo, hi) = if sel.start <= sel.end {
+                    (sel.start, sel.end)
+                } else {
+                    (sel.end, sel.start)
+                };
+                let lo = lo.min(sql.len());
+                let hi = hi.min(sql.len());
+                if !sql.is_char_boundary(lo) || !sql.is_char_boundary(hi) {
+                    return None;
+                }
+
+                let has_selection = lo != hi
+                    && sql
+                        .get(lo..hi)
+                        .is_some_and(|s| !s.trim().is_empty());
+
+                let has_line_content = if has_selection {
+                    true
+                } else {
+                    let line_start = sql[..lo].rfind('\n').map(|i| i + 1).unwrap_or(0);
+                    let line_end = sql[lo..].find('\n').map(|i| lo + i).unwrap_or(sql.len());
+                    sql.get(line_start..line_end)
+                        .is_some_and(|s| !s.trim().is_empty())
+                };
+                if !has_line_content {
+                    return None;
+                }
+
+                let line_idx = sql[..lo].bytes().filter(|&b| b == b'\n').count();
+                let font_px: f32 = cx.theme().mono_font_size.into();
+                let line_height = (font_px * 1.43).round();
+                let top_px = 17.5 + (line_idx as f32) * line_height;
+
+                Some(
+                    div()
+                        .id("editor-gutter-run-btn")
+                        .absolute()
+                        .left(px(11.))
+                        .top(px(top_px))
+                        .w(px(18.))
+                        .h(px(line_height))
+                        .rounded(px(4.))
+                        .cursor_pointer()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .hover(|s| s.bg(cx.theme().green.opacity(0.14)))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                if has_selection {
+                                    this.run_editor_sql(window, cx);
+                                } else {
+                                    this.run_current_statement(window, cx);
+                                }
+                            }),
+                        )
+                        .child(
+                            img(self.play_icon.clone())
+                                .w(px(11.))
+                                .h(px(11.)),
+                        ),
+                )
+            })
+        } else {
+            None
+        };
+
         let editor_pane = div()
+            .relative()
             .size_full()
             .min_h_0()
             .min_w_0()
@@ -94,7 +182,8 @@ impl DbmApp {
                 active_editor
                     .as_ref()
                     .map(|ed| Editor::new(ed).size_full().bordered(true)),
-            );
+            )
+            .children(gutter_run_btn);
 
         let result_pane = div()
             .size_full()
@@ -422,11 +511,12 @@ impl DbmApp {
                                     .px_2()
                                     .py_0p5()
                                     .rounded(px(4.))
-                                    .bg(cx.theme().blue.opacity(0.1))
-                                    .hover(|s| s.bg(cx.theme().blue.opacity(0.18)))
+                                    .bg(cx.theme().secondary)
+                                    .hover(|s| s.bg(cx.theme().accent))
                                     .cursor_pointer()
                                     .text_xs()
-                                    .text_color(cx.theme().blue)
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(cx.theme().foreground)
                                     .flex()
                                     .flex_row()
                                     .items_center()
@@ -442,7 +532,11 @@ impl DbmApp {
                                         }),
                                     )
                                     .child(active_db_label)
-                                    .child("▾"),
+                                    .child(
+                                        div()
+                                            .text_color(cx.theme().muted_foreground)
+                                            .child("▾"),
+                                    ),
                             ),
                     ),
             )
@@ -834,25 +928,53 @@ impl DbmApp {
                 .child(locale.executing_hint())
                 .into_any_element(),
 
-            QueryExecutionState::Error(err) => div()
-                .id("sql-error-scroll")
-                .flex_1()
-                .min_h_0()
-                .min_w_0()
-                .p_4()
-                .overflow_y_scroll()
-                .child(
-                    div()
-                        .p_3()
-                        .rounded(px(6.))
-                        .bg(cx.theme().red.opacity(0.1))
-                        .border_1()
-                        .border_color(cx.theme().red.opacity(0.35))
-                        .text_sm()
-                        .text_color(cx.theme().red)
-                        .child(err.clone()),
-                )
-                .into_any_element(),
+            QueryExecutionState::Error(err) => {
+                let is_zh = locale == crate::i18n::Locale::ZhCn;
+                div()
+                    .id("sql-error-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .px_3()
+                    .py_2p5()
+                    .overflow_y_scroll()
+                    .bg(cx.theme().background)
+                    .flex()
+                    .flex_col()
+                    .gap_1p5()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .w(px(6.))
+                                    .h(px(6.))
+                                    .rounded_full()
+                                    .bg(cx.theme().red),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(cx.theme().red)
+                                    .child(if is_zh { "执行失败" } else { "ERROR" }),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .pl_2p5()
+                            .py_0p5()
+                            .border_l_2()
+                            .border_color(cx.theme().red.opacity(0.6))
+                            .text_xs()
+                            .text_color(cx.theme().foreground)
+                            .child(err.clone()),
+                    )
+                    .into_any_element()
+            }
 
             QueryExecutionState::Success(result) => {
                 let is_tabular = result.is_tabular();
@@ -861,41 +983,37 @@ impl DbmApp {
                 let table_state = tab.result_table.clone();
                 let selected = tab.selected_cell;
 
-                let col_stats_text: Option<String> = selected.and_then(|(_, col_ix)| {
-                    let s = compute_column_stats(result, col_ix)?;
-                    let is_zh = locale == crate::i18n::Locale::ZhCn;
-                    let mut parts = if is_zh {
-                        vec![
-                            format!("[{}] 共 {} 行", s.column_name, s.total_rows),
-                            format!("非空 {}", s.non_null_count),
-                            format!("NULL {}", s.null_count),
-                            format!("去重 {}", s.distinct_count),
-                        ]
-                    } else {
-                        vec![
-                            format!("[{}] {} rows", s.column_name, s.total_rows),
-                            format!("Non-Null {}", s.non_null_count),
-                            format!("Null {}", s.null_count),
-                            format!("Distinct {}", s.distinct_count),
-                        ]
-                    };
-                    if s.numeric_count > 0
-                        && let (Some(mn), Some(mx)) = (s.min_num, s.max_num)
-                    {
-                        if is_zh {
-                            parts.push(format!("合计 {:.2}", s.sum));
-                            parts.push(format!("均值 {:.2}", s.avg));
-                            parts.push(format!("最小 {mn:.2}"));
-                            parts.push(format!("最大 {mx:.2}"));
-                        } else {
-                            parts.push(format!("Sum {:.2}", s.sum));
-                            parts.push(format!("Avg {:.2}", s.avg));
-                            parts.push(format!("Min {mn:.2}"));
-                            parts.push(format!("Max {mx:.2}"));
+                let col_stats_items: Option<(String, Vec<(&'static str, String)>)> =
+                    selected.and_then(|(_, col_ix)| {
+                        let s = compute_column_stats(result, col_ix)?;
+                        let is_zh = locale == crate::i18n::Locale::ZhCn;
+                        let mut metrics: Vec<(&'static str, String)> = Vec::new();
+                        metrics.push((if is_zh { "行数" } else { "Rows" }, s.total_rows.to_string()));
+                        if s.null_count > 0 {
+                            metrics.push((
+                                if is_zh { "非空" } else { "Non-Null" },
+                                s.non_null_count.to_string(),
+                            ));
+                            metrics.push((
+                                if is_zh { "NULL" } else { "Null" },
+                                s.null_count.to_string(),
+                            ));
                         }
-                    }
-                    Some(parts.join(" · "))
-                });
+                        metrics.push((
+                            if is_zh { "去重" } else { "Distinct" },
+                            s.distinct_count.to_string(),
+                        ));
+                        if s.non_null_count > 0
+                            && s.numeric_count == s.non_null_count
+                            && let (Some(mn), Some(mx)) = (s.min_num, s.max_num)
+                        {
+                            metrics.push((if is_zh { "合计" } else { "Sum" }, format_stat_num(s.sum)));
+                            metrics.push((if is_zh { "均值" } else { "Avg" }, format_stat_num(s.avg)));
+                            metrics.push((if is_zh { "最小" } else { "Min" }, format_stat_num(mn)));
+                            metrics.push((if is_zh { "最大" } else { "Max" }, format_stat_num(mx)));
+                        }
+                        Some((s.column_name, metrics))
+                    });
 
                 let inline_add_bar = self.inline_add_row.as_ref().map(|add_row| {
                     let is_zh = locale == crate::i18n::Locale::ZhCn;
@@ -904,8 +1022,8 @@ impl DbmApp {
                         .px_2p5()
                         .py_1p5()
                         .border_b_1()
-                        .border_color(cx.theme().blue.opacity(0.4))
-                        .bg(cx.theme().blue.opacity(0.06))
+                        .border_color(cx.theme().border)
+                        .bg(cx.theme().sidebar)
                         .flex()
                         .flex_col()
                         .gap_1p5()
@@ -918,8 +1036,8 @@ impl DbmApp {
                                 .child(
                                     div()
                                         .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(cx.theme().blue)
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(cx.theme().foreground)
                                         .child(if is_zh {
                                             "行内新增记录（留空列将跳过，输入 NULL 表示空值）"
                                         } else {
@@ -1041,17 +1159,48 @@ impl DbmApp {
                                             .child(locale.result_tab_label(idx + 1))
                                     }))
                                 })
-                                .when_some(col_stats_text, |el, stats| {
+                                .when_some(col_stats_items, |el, (col_name, metrics)| {
                                     el.child(
                                         div()
-                                            .px_2()
-                                            .py_0p5()
-                                            .rounded(px(4.))
-                                            .bg(cx.theme().blue.opacity(0.08))
+                                            .pl_1()
+                                            .flex()
+                                            .flex_row()
+                                            .items_center()
+                                            .gap_2p5()
+                                            .min_w_0()
+                                            .overflow_hidden()
                                             .text_xs()
-                                            .text_color(cx.theme().blue)
-                                            .whitespace_nowrap()
-                                            .child(stats),
+                                            .child(
+                                                div()
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .text_color(cx.theme().foreground)
+                                                    .whitespace_nowrap()
+                                                    .child(col_name),
+                                            )
+                                            .child(
+                                                div()
+                                                    .w(px(1.))
+                                                    .h(px(11.))
+                                                    .bg(cx.theme().border),
+                                            )
+                                            .children(metrics.into_iter().map(|(label, value)| {
+                                                div()
+                                                    .flex()
+                                                    .flex_row()
+                                                    .items_center()
+                                                    .gap_1()
+                                                    .whitespace_nowrap()
+                                                    .child(
+                                                        div()
+                                                            .text_color(cx.theme().muted_foreground)
+                                                            .child(label),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .text_color(cx.theme().foreground)
+                                                            .child(value),
+                                                    )
+                                            })),
                                     )
                                 }),
                         )
@@ -1077,6 +1226,7 @@ impl DbmApp {
                             .min_w_0()
                             .p_2()
                             .overflow_hidden()
+                            .track_focus(&self.result_table_focus)
                             .child(
                                 DataTable::new(&table_state)
                                     .small()
@@ -1130,21 +1280,58 @@ impl DbmApp {
                             .into_any_element()
                     }
                 } else {
+                    let is_zh = locale == crate::i18n::Locale::ZhCn;
+                    let elapsed_sec = format!("{:.3}s", elapsed_ms as f64 / 1000.0);
                     div()
                         .flex_1()
                         .min_h_0()
                         .min_w_0()
-                        .p_4()
+                        .px_3()
+                        .py_2p5()
+                        .bg(cx.theme().background)
+                        .text_xs()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
                         .child(
                             div()
-                                .p_3()
-                                .rounded(px(6.))
-                                .bg(cx.theme().green.opacity(0.1))
-                                .border_1()
-                                .border_color(cx.theme().green.opacity(0.35))
-                                .text_sm()
-                                .text_color(cx.theme().green)
-                                .child(locale.query_ok(affected_rows, elapsed_ms)),
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .w(px(6.))
+                                        .h(px(6.))
+                                        .rounded_full()
+                                        .bg(cx.theme().green),
+                                )
+                                .child(
+                                    div()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(cx.theme().foreground)
+                                        .child("> OK"),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .pl_3p5()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(if is_zh {
+                                    format!("> 受影响行数: {affected_rows}")
+                                } else {
+                                    format!("> Affected rows: {affected_rows}")
+                                }),
+                        )
+                        .child(
+                            div()
+                                .pl_3p5()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(if is_zh {
+                                    format!("> 耗时: {elapsed_sec} ({elapsed_ms} ms)")
+                                } else {
+                                    format!("> Time: {elapsed_sec} ({elapsed_ms} ms)")
+                                }),
                         )
                         .into_any_element()
                 };
@@ -1314,7 +1501,7 @@ impl DbmApp {
                             .child(
                                 Button::new("set-cell-null-btn")
                                     .xsmall()
-                                    .outline()
+                                    .ghost()
                                     .label(if locale == crate::i18n::Locale::ZhCn { "设为 NULL" } else { "Set NULL" })
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.set_selected_cell_null(window, cx);
@@ -1323,11 +1510,18 @@ impl DbmApp {
                             .child(
                                 Button::new("preview-update-btn")
                                     .xsmall()
-                                    .outline()
+                                    .ghost()
                                     .label(locale.preview_update_btn())
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.preview_update_selected_cell(window, cx);
                                     })),
+                            )
+                            .child(
+                                div()
+                                    .mx_0p5()
+                                    .w(px(1.))
+                                    .h(px(14.))
+                                    .bg(cx.theme().border),
                             )
                             .child(
                                 Button::new("stage-edit-btn")
@@ -1348,9 +1542,16 @@ impl DbmApp {
                                     })),
                             )
                             .child(
+                                div()
+                                    .mx_0p5()
+                                    .w(px(1.))
+                                    .h(px(14.))
+                                    .bg(cx.theme().border),
+                            )
+                            .child(
                                 Button::new("stage-delete-btn")
                                     .xsmall()
-                                    .outline()
+                                    .ghost()
                                     .label(locale.stage_delete_btn())
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.stage_delete_selected_row(cx);

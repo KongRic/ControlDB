@@ -608,3 +608,108 @@ pub fn build_batch_insert_statements(
     }
     stmts
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_csv_handles_bom_quotes_escaped_quotes_and_nulls() {
+        let csv = "\u{FEFF}id,name,note\r\n1,\"Alice, \"\"A\"\"\",NULL\r\n2,Bob,\r\n";
+        let (cols, rows) = parse_csv_for_import(csv).expect("valid csv");
+        assert_eq!(cols, vec!["id", "name", "note"]);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(
+            rows[0],
+            vec![
+                Some("1".to_string()),
+                Some("Alice, \"A\"".to_string()),
+                None
+            ]
+        );
+        assert_eq!(
+            rows[1],
+            vec![Some("2".to_string()), Some("Bob".to_string()), None]
+        );
+    }
+
+    #[test]
+    fn parse_csv_rejects_empty_input() {
+        assert!(parse_csv_for_import("").is_err());
+        assert!(parse_csv_for_import("\n\r\n").is_err());
+    }
+
+    #[test]
+    fn parse_json_merges_sparse_keys_and_handles_types() {
+        let json = r#"[
+            {"id": 1, "name": "Alice", "active": true},
+            {"id": 2, "name": null, "extra": "x"}
+        ]"#;
+        let (cols, rows) = parse_json_for_import(json).expect("valid json");
+        assert_eq!(cols, vec!["id", "name", "active", "extra"]);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(
+            rows[0],
+            vec![
+                Some("1".to_string()),
+                Some("Alice".to_string()),
+                Some("true".to_string()),
+                None
+            ]
+        );
+        assert_eq!(
+            rows[1],
+            vec![
+                Some("2".to_string()),
+                None,
+                None,
+                Some("x".to_string())
+            ]
+        );
+    }
+
+    #[test]
+    fn build_batch_insert_escapes_and_batches_by_dialect() {
+        let cols = vec!["id".to_string(), "name".to_string()];
+        let rows = vec![
+            vec![Some("1".to_string()), Some("O'Brien".to_string())],
+            vec![Some("2".to_string()), None],
+            vec![Some("3".to_string()), Some("Carol".to_string())],
+        ];
+
+        let mysql_stmts =
+            build_batch_insert_statements(DatabaseKind::MySql, "`app`.`users`", &cols, &rows, 2);
+        assert_eq!(mysql_stmts.len(), 2);
+        assert_eq!(
+            mysql_stmts[0],
+            "INSERT INTO `app`.`users` (`id`, `name`) VALUES ('1', 'O''Brien'), ('2', NULL);"
+        );
+        assert_eq!(
+            mysql_stmts[1],
+            "INSERT INTO `app`.`users` (`id`, `name`) VALUES ('3', 'Carol');"
+        );
+
+        let pg_stmts = build_batch_insert_statements(
+            DatabaseKind::PostgreSql,
+            "\"public\".\"users\"",
+            &cols,
+            &rows[..1],
+            10,
+        );
+        assert_eq!(
+            pg_stmts,
+            vec!["INSERT INTO \"public\".\"users\" (\"id\", \"name\") VALUES ('1', 'O''Brien');"]
+        );
+    }
+
+    #[test]
+    fn excel_col_name_handles_single_and_multi_letter_columns() {
+        assert_eq!(excel_col_name(0), "A");
+        assert_eq!(excel_col_name(25), "Z");
+        assert_eq!(excel_col_name(26), "AA");
+        assert_eq!(excel_col_name(27), "AB");
+        assert_eq!(excel_col_name(701), "ZZ");
+        assert_eq!(excel_col_name(702), "AAA");
+    }
+}
+

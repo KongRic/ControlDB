@@ -274,3 +274,100 @@ fn has_top_level_where(sql: &str) -> bool {
 
     false
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_only_blocks_writes_including_cte_and_redis() {
+        assert_eq!(analyze_sql_risk("SELECT * FROM users;", true), SqlRisk::Safe);
+        assert_eq!(analyze_sql_risk("GET session:1", true), SqlRisk::Safe);
+
+        assert_eq!(
+            analyze_sql_risk("INSERT INTO users (id) VALUES (1);", true),
+            SqlRisk::WriteOnReadOnly {
+                verb: "INSERT".to_string()
+            }
+        );
+        assert_eq!(
+            analyze_sql_risk(
+                "WITH old AS (SELECT id FROM t) DELETE FROM t WHERE id IN (SELECT id FROM old);",
+                true
+            ),
+            SqlRisk::WriteOnReadOnly {
+                verb: "WITH".to_string()
+            }
+        );
+        assert_eq!(
+            analyze_sql_risk("SET session:1 ok", true),
+            SqlRisk::WriteOnReadOnly {
+                verb: "SET".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn detects_drop_truncate_and_redis_flush() {
+        assert_eq!(
+            analyze_sql_risk("DROP TABLE users;", false),
+            SqlRisk::DropStatement {
+                target: "TABLE".to_string()
+            }
+        );
+        assert_eq!(
+            analyze_sql_risk("TRUNCATE TABLE audit_logs;", false),
+            SqlRisk::TruncateStatement
+        );
+        assert_eq!(analyze_sql_risk("FLUSHALL", false), SqlRisk::RedisFlush);
+        assert_eq!(analyze_sql_risk("flushdb", false), SqlRisk::RedisFlush);
+    }
+
+    #[test]
+    fn detects_update_and_delete_without_top_level_where() {
+        assert_eq!(
+            analyze_sql_risk("UPDATE users SET status = 0;", false),
+            SqlRisk::UpdateWithoutWhere
+        );
+        assert_eq!(
+            analyze_sql_risk("DELETE FROM users;", false),
+            SqlRisk::DeleteWithoutWhere
+        );
+        assert_eq!(
+            analyze_sql_risk("UPDATE users SET status = 0 WHERE id = 42;", false),
+            SqlRisk::Safe
+        );
+        assert_eq!(
+            analyze_sql_risk("DELETE FROM users WHERE id = 42;", false),
+            SqlRisk::Safe
+        );
+        // A WHERE clause inside a subquery must NOT satisfy top-level WHERE.
+        assert_eq!(
+            analyze_sql_risk(
+                "UPDATE users SET cnt = (SELECT COUNT(*) FROM orders WHERE orders.uid = users.id);",
+                false
+            ),
+            SqlRisk::UpdateWithoutWhere
+        );
+    }
+
+    #[test]
+    fn ignores_comments_and_quoted_keywords() {
+        assert_eq!(
+            analyze_sql_risk("-- DROP TABLE users\nSELECT 'DELETE FROM t' AS msg;", true),
+            SqlRisk::Safe
+        );
+        assert_eq!(
+            analyze_sql_risk(
+                "/* leading comment */ DELETE FROM users /* WHERE id = 1 */;",
+                false
+            ),
+            SqlRisk::DeleteWithoutWhere
+        );
+        assert_eq!(
+            analyze_sql_risk("UPDATE users SET note = 'WHERE id = 1';", false),
+            SqlRisk::UpdateWithoutWhere
+        );
+    }
+}
+

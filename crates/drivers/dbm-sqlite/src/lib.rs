@@ -113,6 +113,7 @@ impl DatabaseDriver for SqliteDriver {
                         Ok(ColumnInfo {
                             name: row.get::<_, String>(1)?,
                             data_type: row.get::<_, String>(2).unwrap_or_default(),
+                            comment: String::new(),
                         })
                     })
                 {

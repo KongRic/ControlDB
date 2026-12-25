@@ -494,10 +494,15 @@ fn push_columns(
         if matches_query(&col.name, prefix_lower)
             && seen.insert(format!("col:{table_name}.{}", col.name))
         {
+            let detail = if col.comment.is_empty() {
+                format!("{table_name} · {}", col.data_type)
+            } else {
+                format!("{} · {}", col.data_type, col.comment)
+            };
             items.push(CompletionItem {
                 label: col.name.clone(),
                 insert_text: col.name.clone(),
-                detail: format!("{table_name} · {}", col.data_type),
+                detail,
                 kind: CompletionKind::Column,
             });
         }

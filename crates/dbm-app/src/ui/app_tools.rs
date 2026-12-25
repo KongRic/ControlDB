@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use dbm_core::{
-    CellValue, DatabaseKind, DbmError, QueryResult, TableDesignSpec, TableOptionsDef,
+    DatabaseKind, DbmError, TableDesignSpec, TableOptionsDef,
     build_batch_insert_statements, build_table_dump_sql, diff_table_specs_ddl, export_sql_file,
     foreign_keys_sql, infer_er_relations, kill_session_sql, list_routines_sql, list_triggers_sql,
     list_views_sql, parse_foreign_keys_result, parse_table_columns_result,
@@ -14,7 +14,6 @@ use gpui_kit::*;
 use crate::i18n::Locale;
 use crate::runtime::spawn_tokio;
 use crate::state::QueryExecutionState;
-use crate::ui::app_query::sql_literal_from_input;
 use crate::ui::app_view::{DbmApp, InlineAddRowState, TabKind};
 use crate::ui::modals::{SimplePromptKind, SimplePromptState};
 use crate::ui::table_designer::{

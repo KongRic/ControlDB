@@ -177,6 +177,29 @@ impl DatabaseDriver for SshTunnelDriver {
         self.ensure_inner().await?.execute_query(database, sql).await
     }
 
+    async fn execute_query_with_id(
+        &self,
+        database: Option<&str>,
+        sql: &str,
+        query_id: u64,
+    ) -> DbmResult<QueryResult> {
+        self.ensure_inner()
+            .await?
+            .execute_query_with_id(database, sql, query_id)
+            .await
+    }
+
+    async fn cancel_query(&self, query_id: u64) -> DbmResult<()> {
+        let inner = {
+            let guard = self.state.lock().await;
+            guard.as_ref().map(|active| active.inner.clone())
+        };
+        if let Some(inner) = inner {
+            inner.cancel_query(query_id).await?;
+        }
+        Ok(())
+    }
+
     async fn close(&self) -> DbmResult<()> {
         let mut guard = self.state.lock().await;
         if let Some(mut active) = guard.take() {

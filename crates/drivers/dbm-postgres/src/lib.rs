@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::Mutex;
 use std::time::Instant;
 
 use async_trait::async_trait;
@@ -6,17 +7,32 @@ use dbm_core::{
     CellValue, ColumnInfo, ColumnMeta, ConnectionConfig, DatabaseDriver, DbmError, DbmResult,
     QueryResult,
 };
-use tokio_postgres::{Client, Config, NoTls, SimpleQueryMessage};
+use tokio_postgres::{CancelToken, Client, Config, NoTls, SimpleQueryMessage};
 
 /// Pure-Rust asynchronous PostgreSQL / Hologres driver backed by `tokio-postgres`.
 pub struct PostgresDriver {
     config: ConnectionConfig,
+    active_queries: Mutex<HashMap<u64, CancelToken>>,
+}
+
+struct ActivePgQueryGuard<'a> {
+    map: &'a Mutex<HashMap<u64, CancelToken>>,
+    query_id: u64,
+}
+
+impl Drop for ActivePgQueryGuard<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = self.map.lock() {
+            guard.remove(&self.query_id);
+        }
+    }
 }
 
 impl PostgresDriver {
     pub fn new(config: &ConnectionConfig) -> Self {
         Self {
             config: config.clone(),
+            active_queries: Mutex::new(HashMap::new()),
         }
     }
 
@@ -115,10 +131,16 @@ impl DatabaseDriver for PostgresDriver {
         let client = self.connect(Some(database)).await?;
         let rows = client
             .query(
-                "SELECT table_schema, table_name, column_name, data_type \
-                 FROM information_schema.columns \
-                 WHERE table_schema NOT IN ('pg_catalog', 'information_schema') \
-                 ORDER BY table_schema, table_name, ordinal_position",
+                "SELECT n.nspname, c.relname, a.attname, format_type(a.atttypid, a.atttypmod), \
+                        COALESCE(col_description(a.attrelid, a.attnum), '') \
+                 FROM pg_attribute a \
+                 JOIN pg_class c ON a.attrelid = c.oid \
+                 JOIN pg_namespace n ON c.relnamespace = n.oid \
+                 WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') \
+                   AND c.relkind IN ('r', 'p', 'v', 'm', 'f') \
+                   AND a.attnum > 0 \
+                   AND NOT a.attisdropped \
+                 ORDER BY n.nspname, c.relname, a.attnum",
                 &[],
             )
             .await
@@ -130,6 +152,7 @@ impl DatabaseDriver for PostgresDriver {
             let table: String = row.get(1);
             let col_name: String = row.get(2);
             let data_type: String = row.get(3);
+            let comment: String = row.get(4);
             let key = if schema == "public" {
                 table
             } else {
@@ -138,6 +161,7 @@ impl DatabaseDriver for PostgresDriver {
             by_table.entry(key).or_default().push(ColumnInfo {
                 name: col_name,
                 data_type,
+                comment: comment.trim().to_string(),
             });
         }
         Ok(by_table)
@@ -165,8 +189,29 @@ impl DatabaseDriver for PostgresDriver {
     }
 
     async fn execute_query(&self, database: Option<&str>, sql: &str) -> DbmResult<QueryResult> {
+        self.execute_query_with_id(database, sql, 0).await
+    }
+
+    async fn execute_query_with_id(
+        &self,
+        database: Option<&str>,
+        sql: &str,
+        query_id: u64,
+    ) -> DbmResult<QueryResult> {
         let started = Instant::now();
         let client = self.connect(database).await?;
+        let _active_guard = if query_id != 0 {
+            let token = client.cancel_token();
+            if let Ok(mut guard) = self.active_queries.lock() {
+                guard.insert(query_id, token);
+            }
+            Some(ActivePgQueryGuard {
+                map: &self.active_queries,
+                query_id,
+            })
+        } else {
+            None
+        };
         let messages = client
             .simple_query(sql)
             .await
@@ -225,6 +270,18 @@ impl DatabaseDriver for PostgresDriver {
             elapsed_ms: started.elapsed().as_millis(),
             executed_sql: sql.to_string(),
         })
+    }
+
+    async fn cancel_query(&self, query_id: u64) -> DbmResult<()> {
+        let token = self
+            .active_queries
+            .lock()
+            .ok()
+            .and_then(|guard| guard.get(&query_id).cloned());
+        if let Some(token) = token {
+            let _ = token.cancel_query(NoTls).await;
+        }
+        Ok(())
     }
 
     async fn close(&self) -> DbmResult<()> {

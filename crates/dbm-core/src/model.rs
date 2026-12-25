@@ -1123,6 +1123,7 @@ pub struct ColumnMeta {
 pub struct ColumnInfo {
     pub name: String,
     pub data_type: String,
+    pub comment: String,
 }
 
 /// Unified query execution result.

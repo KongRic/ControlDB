@@ -275,13 +275,22 @@ impl DatabaseDriver for ReconnectingDriver {
     }
 
     async fn execute_query(&self, database: Option<&str>, sql: &str) -> DbmResult<QueryResult> {
+        self.execute_query_with_id(database, sql, 0).await
+    }
+
+    async fn execute_query_with_id(
+        &self,
+        database: Option<&str>,
+        sql: &str,
+        query_id: u64,
+    ) -> DbmResult<QueryResult> {
         let driver = self.current().await;
-        match driver.execute_query(database, sql).await {
+        match driver.execute_query_with_id(database, sql, query_id).await {
             Ok(res) => Ok(res),
             Err(err) if is_disconnect_error(&err) => {
                 let fresh = self.rebuild(&driver).await;
                 if is_idempotent_query(self.config.kind, sql) {
-                    fresh.execute_query(database, sql).await
+                    fresh.execute_query_with_id(database, sql, query_id).await
                 } else {
                     Err(DbmError::Query(format!(
                         "连接已断开并已自动重置（写操作未自动重试以防重复提交，请重新执行）。原始错误: {err}"
@@ -290,6 +299,11 @@ impl DatabaseDriver for ReconnectingDriver {
             }
             Err(err) => Err(err),
         }
+    }
+
+    async fn cancel_query(&self, query_id: u64) -> DbmResult<()> {
+        let driver = self.current().await;
+        driver.cancel_query(query_id).await
     }
 
     async fn close(&self) -> DbmResult<()> {
