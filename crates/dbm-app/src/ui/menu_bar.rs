@@ -1,6 +1,6 @@
 use dbm_core::BookmarkKind;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -8,6 +8,7 @@ use crate::i18n::Locale;
 #[cfg(not(target_os = "macos"))]
 use crate::state::QueryExecutionState;
 use crate::ui::app_view::DbmApp;
+use crate::ui::theme_presets::{ACCENT_PRESETS, find_accent_preset, solid_background};
 
 actions!(
     controldb,
@@ -62,6 +63,24 @@ actions!(
         OpenBookmark7,
         OpenBookmark8,
         OpenBookmark9,
+        ImportLanguagePack,
+        ExportLanguageTemplate,
+        SelectLocale0,
+        SelectLocale1,
+        SelectLocale2,
+        SelectLocale3,
+        SelectLocale4,
+        SelectLocale5,
+        SelectLocale6,
+        SelectLocale7,
+        SelectLocale8,
+        SelectLocale9,
+        SelectLocale10,
+        SelectLocale11,
+        SelectLocale12,
+        SelectLocale13,
+        SelectLocale14,
+        SelectLocale15,
     ]
 );
 
@@ -151,12 +170,57 @@ impl DbmApp {
             }
         }
 
+        let available_langs = Locale::available_locales();
+        let build_language_submenu = || {
+            let mut lang_items: Vec<MenuItem> = available_langs
+                .iter()
+                .take(16)
+                .enumerate()
+                .map(|(idx, pack)| {
+                    let label = if pack.is_external || pack.is_override {
+                        format!("{} ({})", pack.name, pack.code)
+                    } else {
+                        pack.name.clone()
+                    };
+                    let item = match idx {
+                        0 => MenuItem::action(label, SelectLocale0),
+                        1 => MenuItem::action(label, SelectLocale1),
+                        2 => MenuItem::action(label, SelectLocale2),
+                        3 => MenuItem::action(label, SelectLocale3),
+                        4 => MenuItem::action(label, SelectLocale4),
+                        5 => MenuItem::action(label, SelectLocale5),
+                        6 => MenuItem::action(label, SelectLocale6),
+                        7 => MenuItem::action(label, SelectLocale7),
+                        8 => MenuItem::action(label, SelectLocale8),
+                        9 => MenuItem::action(label, SelectLocale9),
+                        10 => MenuItem::action(label, SelectLocale10),
+                        11 => MenuItem::action(label, SelectLocale11),
+                        12 => MenuItem::action(label, SelectLocale12),
+                        13 => MenuItem::action(label, SelectLocale13),
+                        14 => MenuItem::action(label, SelectLocale14),
+                        _ => MenuItem::action(label, SelectLocale15),
+                    };
+                    item.checked(locale == pack.locale)
+                })
+                .collect();
+            lang_items.push(MenuItem::separator());
+            lang_items.push(MenuItem::action(
+                locale.setting_import_lang(),
+                ImportLanguagePack,
+            ));
+            lang_items.push(MenuItem::action(
+                locale.setting_export_lang_template(),
+                ExportLanguageTemplate,
+            ));
+            MenuItem::submenu(Menu::new(locale.setting_language()).items(lang_items))
+        };
+
         cx.set_menus(vec![
             Menu::new("ControlDB").items([
                 MenuItem::action(locale.menu_preferences(), OpenSettings),
                 MenuItem::separator(),
                 MenuItem::action(locale.menu_toggle_theme(dark_mode), ToggleTheme),
-                MenuItem::action(locale.switch_button_label(), ToggleLocale),
+                build_language_submenu(),
                 MenuItem::separator(),
                 MenuItem::os_submenu(locale.menu_services(), SystemMenuType::Services),
                 MenuItem::separator(),
@@ -212,44 +276,23 @@ impl DbmApp {
                 MenuItem::separator(),
                 MenuItem::action(locale.menu_refresh_active_conn(), RefreshConnection),
             ]),
-            Menu::new(if locale == Locale::ZhCn { "工具" } else { "Tools" }).items([
-                MenuItem::action(
-                    if locale == Locale::ZhCn { "全局快速搜索 (⌘K)" } else { "Quick Search (⌘K)" },
-                    OpenQuickSearch,
-                ),
+            Menu::new(locale.top_menu_tools()).items([
+                MenuItem::action(locale.menu_quick_search(), OpenQuickSearch),
                 MenuItem::separator(),
-                MenuItem::action(
-                    if locale == Locale::ZhCn { "会话监控 / Processlist" } else { "Session Monitor / Processlist" },
-                    OpenProcesslist,
-                ),
-                MenuItem::action(
-                    if locale == Locale::ZhCn { "结构对比 (Schema Diff)" } else { "Schema Diff" },
-                    OpenSchemaDiff,
-                ),
-                MenuItem::action(
-                    if locale == Locale::ZhCn { "数据传输 (Data Transfer)" } else { "Data Transfer" },
-                    OpenDataTransfer,
-                ),
-                MenuItem::action(
-                    if locale == Locale::ZhCn { "ER 关系图" } else { "ER Diagram" },
-                    OpenErDiagram,
-                ),
-                MenuItem::action(
-                    if locale == Locale::ZhCn { "Redis 键值浏览器" } else { "Redis Key Explorer" },
-                    OpenRedisExplorer,
-                ),
+                MenuItem::action(locale.menu_processlist(), OpenProcesslist),
+                MenuItem::action(locale.menu_schema_diff(), OpenSchemaDiff),
+                MenuItem::action(locale.menu_data_transfer(), OpenDataTransfer),
+                MenuItem::action(locale.menu_er_diagram(), OpenErDiagram),
+                MenuItem::action(locale.menu_redis_explorer(), OpenRedisExplorer),
                 MenuItem::separator(),
-                MenuItem::action(
-                    if locale == Locale::ZhCn { "转储当前库 SQL" } else { "Dump Current Database SQL" },
-                    DumpDatabaseSql,
-                ),
+                MenuItem::action(locale.menu_dump_db_sql(), DumpDatabaseSql),
             ]),
             Menu::new(locale.top_menu_bookmarks()).items(bookmark_items),
             Menu::new(locale.top_menu_settings()).items([
                 MenuItem::action(locale.menu_preferences(), OpenSettings),
                 MenuItem::separator(),
                 MenuItem::action(locale.menu_toggle_theme(dark_mode), ToggleTheme),
-                MenuItem::action(locale.switch_button_label(), ToggleLocale),
+                build_language_submenu(),
             ]),
         ]);
     }
@@ -771,7 +814,7 @@ impl DbmApp {
                     .max_h(px(540.))
                     .p_4()
                     .rounded(px(10.))
-                    .bg(cx.theme().background)
+                    .bg(solid_background(cx))
                     .border_1()
                     .border_color(cx.theme().border)
                     .shadow_lg()
@@ -927,8 +970,24 @@ impl DbmApp {
 
     pub(crate) fn render_settings_modal(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let locale = self.workspace.locale;
+        let is_rtl = locale.is_rtl();
         let settings = self.settings.clone();
+        let picking_bg = self.picking_bg_image;
+        let active_accent = find_accent_preset(&settings.accent_theme);
+        let bg_file_name = settings.background_image.as_deref().map(|p| {
+            std::path::Path::new(p)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(p)
+                .to_string()
+        });
+        let has_bg_image = self.bg_image.is_some();
+        let bg_opacity = settings.background_opacity.min(100);
+        let bg_brightness = settings.background_brightness.clamp(20, 180);
         let page_sizes: [usize; 4] = [100, 500, 1000, 5000];
+        let opacity_stops: [u8; 5] = [15, 30, 50, 75, 100];
+        let brightness_stops: [u8; 5] = [50, 75, 100, 125, 150];
+        let available_langs = Locale::available_locales();
 
         div()
             .absolute()
@@ -939,25 +998,30 @@ impl DbmApp {
             .bg(hsla(0., 0., 0., 0.45))
             .child(
                 div()
-                    .w(px(500.))
-                    .p_4()
+                    .w(px(580.))
+                    .max_h(px(660.))
                     .rounded(px(10.))
-                    .bg(cx.theme().background)
+                    .bg(solid_background(cx))
                     .border_1()
                     .border_color(cx.theme().border)
                     .shadow_lg()
+                    .overflow_hidden()
                     .flex()
                     .flex_col()
-                    .gap_4()
+                    // Header
                     .child(
                         div()
+                            .px_5()
+                            .py_3p5()
+                            .border_b_1()
+                            .border_color(cx.theme().border)
                             .flex()
                             .flex_row()
                             .items_center()
                             .justify_between()
                             .child(
                                 div()
-                                    .text_base()
+                                    .text_sm()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(cx.theme().foreground)
                                     .child(locale.settings_title()),
@@ -973,135 +1037,510 @@ impl DbmApp {
                                     })),
                             ),
                     )
-                    // Language
-                    .child(setting_row(
-                        locale.setting_language(),
-                        cx,
+                    // Scrollable Body
+                    .child(
                         div()
+                            .id("settings-modal-scroll")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .px_5()
+                            .py_4()
                             .flex()
-                            .flex_row()
-                            .gap_1p5()
-                            .child(option_pill(
-                                "set-lang-zh",
-                                "简体中文",
-                                locale == Locale::ZhCn,
+                            .flex_col()
+                            .gap_4()
+                            // Language (9 built-in + externally imported packs)
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_row()
+                                            .items_center()
+                                            .justify_between()
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .text_color(cx.theme().foreground)
+                                                    .child(locale.setting_language()),
+                                            )
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .flex_row()
+                                                    .gap_1p5()
+                                                    .child(
+                                                        Button::new("set-lang-import-btn")
+                                                            .xsmall()
+                                                            .outline()
+                                                            .label(locale.setting_import_lang())
+                                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                                this.import_language_pack_file(window, cx);
+                                                            })),
+                                                    )
+                                                    .child(
+                                                        Button::new("set-lang-export-btn")
+                                                            .xsmall()
+                                                            .ghost()
+                                                            .label(locale.setting_export_lang_template())
+                                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                                this.export_language_template(cx);
+                                                            })),
+                                                    ),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_row()
+                                            .flex_wrap()
+                                            .gap_1p5()
+                                            .children(available_langs.into_iter().map(|pack| {
+                                                let active = locale == pack.locale;
+                                                let target_locale = pack.locale;
+                                                let code = pack.code.clone();
+                                                let can_remove = pack.is_external || pack.is_override;
+                                                let display_label = if pack.is_external || pack.is_override {
+                                                    if pack.covered < pack.total {
+                                                        format!(
+                                                            "{} ({} · {}/{})",
+                                                            pack.name, pack.code, pack.covered, pack.total
+                                                        )
+                                                    } else {
+                                                        format!("{} ({})", pack.name, pack.code)
+                                                    }
+                                                } else {
+                                                    pack.name.clone()
+                                                };
+                                                div()
+                                                    .flex()
+                                                    .flex_row()
+                                                    .items_center()
+                                                    .gap_0p5()
+                                                    .child(option_pill(
+                                                        SharedString::from(format!("set-lang-{}", pack.code)),
+                                                        display_label,
+                                                        active,
+                                                        cx,
+                                                        cx.listener(move |this, _, _, cx| {
+                                                            this.set_locale(target_locale, cx);
+                                                        }),
+                                                    ))
+                                                    .when(can_remove, |el| {
+                                                        let rm_code = code.clone();
+                                                        el.child(
+                                                            div()
+                                                                .id(SharedString::from(format!(
+                                                                    "set-lang-rm-{code}"
+                                                                )))
+                                                                .px_1()
+                                                                .py_0p5()
+                                                                .rounded(px(4.))
+                                                                .cursor_pointer()
+                                                                .text_xs()
+                                                                .text_color(cx.theme().muted_foreground)
+                                                                .hover(|s| {
+                                                                    s.bg(cx.theme().red.opacity(0.14))
+                                                                        .text_color(cx.theme().red)
+                                                                })
+                                                                .on_click(cx.listener(
+                                                                    move |this, _, _, cx| {
+                                                                        this.remove_external_language_pack(
+                                                                            rm_code.clone(),
+                                                                            cx,
+                                                                        );
+                                                                    },
+                                                                ))
+                                                                .child("×"),
+                                                        )
+                                                    })
+                                            })),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .when(is_rtl, |el| el.text_right())
+                                            .text_color(cx.theme().muted_foreground)
+                                            .child(locale.setting_lang_hint()),
+                                    ),
+                            )
+                            // Theme Mode (Light / Dark)
+                            .child(setting_row(
+                                locale.setting_theme(),
+                                is_rtl,
                                 cx,
-                                cx.listener(|this, _, _, cx| {
-                                    this.set_locale(Locale::ZhCn, cx);
-                                }),
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .gap_1p5()
+                                    .child(option_pill(
+                                        "set-theme-light",
+                                        locale.setting_theme_light(),
+                                        !settings.dark_mode,
+                                        cx,
+                                        cx.listener(|this, _, _, cx| {
+                                            this.set_dark_mode(false, cx);
+                                        }),
+                                    ))
+                                    .child(option_pill(
+                                        "set-theme-dark",
+                                        locale.setting_theme_dark(),
+                                        settings.dark_mode,
+                                        cx,
+                                        cx.listener(|this, _, _, cx| {
+                                            this.set_dark_mode(true, cx);
+                                        }),
+                                    )),
                             ))
-                            .child(option_pill(
-                                "set-lang-en",
-                                "English",
-                                locale == Locale::EnUs,
+                            // Accent Color Swatches
+                            .child(setting_row(
+                                locale.t("setting_accent_color"),
+                                is_rtl,
                                 cx,
-                                cx.listener(|this, _, _, cx| {
-                                    this.set_locale(Locale::EnUs, cx);
-                                }),
-                            )),
-                    ))
-                    // Theme
-                    .child(setting_row(
-                        locale.setting_theme(),
-                        cx,
-                        div()
-                            .flex()
-                            .flex_row()
-                            .gap_1p5()
-                            .child(option_pill(
-                                "set-theme-light",
-                                locale.setting_theme_light(),
-                                !settings.dark_mode,
-                                cx,
-                                cx.listener(|this, _, _, cx| {
-                                    this.set_dark_mode(false, cx);
-                                }),
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_row()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .children(ACCENT_PRESETS.iter().map(|preset| {
+                                                let is_active = active_accent.id == preset.id;
+                                                let preset_id = preset.id;
+                                                let swatch: Hsla = if preset.id == "default" && settings.dark_mode {
+                                                    rgb(0xE4E4E7).into()
+                                                } else {
+                                                    rgb(preset.swatch_hex).into()
+                                                };
+                                                let check_fg: Hsla = if preset.id == "default" && settings.dark_mode {
+                                                    rgb(0x18181B).into()
+                                                } else {
+                                                    rgb(0xFFFFFF).into()
+                                                };
+                                                div()
+                                                    .id(SharedString::from(format!("set-accent-{preset_id}")))
+                                                    .w(px(22.))
+                                                    .h(px(22.))
+                                                    .rounded_full()
+                                                    .cursor_pointer()
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .border_2()
+                                                    .border_color(if is_active {
+                                                        swatch
+                                                    } else {
+                                                        gpui_kit::transparent_black()
+                                                    })
+                                                    .p(px(2.))
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        this.set_accent_theme(preset_id, cx);
+                                                    }))
+                                                    .child(
+                                                        div()
+                                                            .size_full()
+                                                            .rounded_full()
+                                                            .bg(swatch)
+                                                            .flex()
+                                                            .items_center()
+                                                            .justify_center()
+                                                            .when(is_active, |el| {
+                                                                el.child(
+                                                                    div()
+                                                                        .text_color(check_fg)
+                                                                        .text_xs()
+                                                                        .line_height(px(10.))
+                                                                        .font_weight(FontWeight::BOLD)
+                                                                        .child("✓"),
+                                                                )
+                                                            }),
+                                                    )
+                                            })),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(cx.theme().muted_foreground)
+                                            .whitespace_nowrap()
+                                            .child(locale.t(active_accent.label_key)),
+                                    ),
                             ))
-                            .child(option_pill(
-                                "set-theme-dark",
-                                locale.setting_theme_dark(),
-                                settings.dark_mode,
+                            // Custom Background Image
+                            .child(setting_row(
+                                locale.t("setting_bg_image"),
+                                is_rtl,
                                 cx,
-                                cx.listener(|this, _, _, cx| {
-                                    this.set_dark_mode(true, cx);
-                                }),
-                            )),
-                    ))
-                    // Default Page Size
-                    .child(setting_row(
-                        locale.setting_page_size(),
-                        cx,
-                        div()
-                            .flex()
-                            .flex_row()
-                            .gap_1()
-                            .children(page_sizes.into_iter().map(|sz| {
-                                let label = sz.to_string();
-                                option_pill(
-                                    SharedString::from(format!("set-ps-{sz}")),
-                                    label,
-                                    settings.default_page_size == sz,
-                                    cx,
-                                    cx.listener(move |this, _, _, cx| {
-                                        this.set_default_page_size(sz, cx);
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .when_some(bg_file_name, |el, name| {
+                                        el.child(
+                                            div()
+                                                .max_w(px(170.))
+                                                .overflow_hidden()
+                                                .whitespace_nowrap()
+                                                .text_xs()
+                                                .text_color(cx.theme().muted_foreground)
+                                                .child(name),
+                                        )
+                                    })
+                                    .child(
+                                        Button::new("set-bg-pick-btn")
+                                            .xsmall()
+                                            .outline()
+                                            .disabled(picking_bg)
+                                            .label(locale.t("setting_bg_pick"))
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.pick_background_image(window, cx);
+                                            })),
+                                    )
+                                    .when(has_bg_image, |el| {
+                                        el.child(
+                                            Button::new("set-bg-clear-btn")
+                                                .xsmall()
+                                                .ghost()
+                                                .label(locale.t("setting_bg_clear"))
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.clear_background_image(cx);
+                                                })),
+                                        )
                                     }),
-                                )
-                            })),
-                    ))
-                    // Autocomplete
-                    .child(setting_row(
-                        locale.setting_autocomplete(),
-                        cx,
-                        div()
-                            .flex()
-                            .flex_row()
-                            .gap_1p5()
-                            .child(option_pill(
-                                "set-ac-on",
-                                locale.setting_on(),
-                                settings.autocomplete_enabled,
-                                cx,
-                                cx.listener(|this, _, _, cx| {
-                                    this.set_autocomplete_enabled(true, cx);
-                                }),
                             ))
-                            .child(option_pill(
-                                "set-ac-off",
-                                locale.setting_off(),
-                                !settings.autocomplete_enabled,
+                            // Background Opacity (shown when a background image is active)
+                            .when(has_bg_image, |el| {
+                                el.child(setting_row(
+                                    locale.t("setting_bg_opacity"),
+                                    is_rtl,
+                                    cx,
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap_1()
+                                        .child(
+                                            Button::new("set-bg-op-dec")
+                                                .xsmall()
+                                                .outline()
+                                                .label("-")
+                                                .disabled(bg_opacity == 0)
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.set_background_opacity(
+                                                        bg_opacity.saturating_sub(5),
+                                                        cx,
+                                                    );
+                                                })),
+                                        )
+                                        .child(
+                                            div()
+                                                .w(px(38.))
+                                                .text_center()
+                                                .text_xs()
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(cx.theme().foreground)
+                                                .child(format!("{bg_opacity}%")),
+                                        )
+                                        .child(
+                                            Button::new("set-bg-op-inc")
+                                                .xsmall()
+                                                .outline()
+                                                .label("+")
+                                                .disabled(bg_opacity >= 100)
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.set_background_opacity(
+                                                        bg_opacity.saturating_add(5).min(100),
+                                                        cx,
+                                                    );
+                                                })),
+                                        )
+                                        .child(div().w(px(4.)))
+                                        .children(opacity_stops.into_iter().map(|val| {
+                                            option_pill(
+                                                SharedString::from(format!("set-bg-op-{val}")),
+                                                format!("{val}%"),
+                                                bg_opacity == val,
+                                                cx,
+                                                cx.listener(move |this, _, _, cx| {
+                                                    this.set_background_opacity(val, cx);
+                                                }),
+                                            )
+                                        })),
+                                ))
+                                // Background Brightness
+                                .child(setting_row(
+                                    locale.t("setting_bg_brightness"),
+                                    is_rtl,
+                                    cx,
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap_1()
+                                        .child(
+                                            Button::new("set-bg-br-dec")
+                                                .xsmall()
+                                                .outline()
+                                                .label("-")
+                                                .disabled(bg_brightness <= 20)
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.set_background_brightness(
+                                                        bg_brightness.saturating_sub(10).max(20),
+                                                        cx,
+                                                    );
+                                                })),
+                                        )
+                                        .child(
+                                            div()
+                                                .w(px(38.))
+                                                .text_center()
+                                                .text_xs()
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(cx.theme().foreground)
+                                                .child(format!("{bg_brightness}%")),
+                                        )
+                                        .child(
+                                            Button::new("set-bg-br-inc")
+                                                .xsmall()
+                                                .outline()
+                                                .label("+")
+                                                .disabled(bg_brightness >= 180)
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.set_background_brightness(
+                                                        bg_brightness.saturating_add(10).min(180),
+                                                        cx,
+                                                    );
+                                                })),
+                                        )
+                                        .child(div().w(px(4.)))
+                                        .children(brightness_stops.into_iter().map(|val| {
+                                            option_pill(
+                                                SharedString::from(format!("set-bg-br-{val}")),
+                                                format!("{val}%"),
+                                                bg_brightness == val,
+                                                cx,
+                                                cx.listener(move |this, _, _, cx| {
+                                                    this.set_background_brightness(val, cx);
+                                                }),
+                                            )
+                                        })),
+                                ))
+                            })
+                            // Default Page Size
+                            .child(setting_row(
+                                locale.setting_page_size(),
+                                is_rtl,
                                 cx,
-                                cx.listener(|this, _, _, cx| {
-                                    this.set_autocomplete_enabled(false, cx);
-                                }),
-                            )),
-                    ))
-                    // Line Numbers
-                    .child(setting_row(
-                        locale.setting_line_numbers(),
-                        cx,
-                        div()
-                            .flex()
-                            .flex_row()
-                            .gap_1p5()
-                            .child(option_pill(
-                                "set-ln-on",
-                                locale.setting_on(),
-                                settings.show_line_numbers,
-                                cx,
-                                cx.listener(|this, _, _, cx| {
-                                    this.set_show_line_numbers(true, cx);
-                                }),
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .gap_1()
+                                    .children(page_sizes.into_iter().map(|sz| {
+                                        let label = sz.to_string();
+                                        option_pill(
+                                            SharedString::from(format!("set-ps-{sz}")),
+                                            label,
+                                            settings.default_page_size == sz,
+                                            cx,
+                                            cx.listener(move |this, _, _, cx| {
+                                                this.set_default_page_size(sz, cx);
+                                            }),
+                                        )
+                                    })),
                             ))
-                            .child(option_pill(
-                                "set-ln-off",
-                                locale.setting_off(),
-                                !settings.show_line_numbers,
+                            // Autocomplete
+                            .child(setting_row(
+                                locale.setting_autocomplete(),
+                                is_rtl,
                                 cx,
-                                cx.listener(|this, _, _, cx| {
-                                    this.set_show_line_numbers(false, cx);
-                                }),
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .gap_1p5()
+                                    .child(option_pill(
+                                        "set-ac-on",
+                                        locale.setting_on(),
+                                        settings.autocomplete_enabled,
+                                        cx,
+                                        cx.listener(|this, _, _, cx| {
+                                            this.set_autocomplete_enabled(true, cx);
+                                        }),
+                                    ))
+                                    .child(option_pill(
+                                        "set-ac-off",
+                                        locale.setting_off(),
+                                        !settings.autocomplete_enabled,
+                                        cx,
+                                        cx.listener(|this, _, _, cx| {
+                                            this.set_autocomplete_enabled(false, cx);
+                                        }),
+                                    )),
+                            ))
+                            // Line Numbers
+                            .child(setting_row(
+                                locale.setting_line_numbers(),
+                                is_rtl,
+                                cx,
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .gap_1p5()
+                                    .child(option_pill(
+                                        "set-ln-on",
+                                        locale.setting_on(),
+                                        settings.show_line_numbers,
+                                        cx,
+                                        cx.listener(|this, _, _, cx| {
+                                            this.set_show_line_numbers(true, cx);
+                                        }),
+                                    ))
+                                    .child(option_pill(
+                                        "set-ln-off",
+                                        locale.setting_off(),
+                                        !settings.show_line_numbers,
+                                        cx,
+                                        cx.listener(|this, _, _, cx| {
+                                            this.set_show_line_numbers(false, cx);
+                                        }),
+                                    )),
+                            ))
+                            // Connection Profiles Sanitized Export / Import
+                            .child(setting_row(
+                                locale.t("setting_connections_io"),
+                                is_rtl,
+                                cx,
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .gap_1p5()
+                                    .child(
+                                        Button::new("set-conns-export-btn")
+                                            .xsmall()
+                                            .outline()
+                                            .label(locale.t("setting_export_conns"))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.export_connections_json(cx);
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("set-conns-import-btn")
+                                            .xsmall()
+                                            .outline()
+                                            .label(locale.t("setting_import_conns"))
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.import_connections_json(window, cx);
+                                            })),
+                                    ),
                             )),
-                    )),
+                    ),
             )
     }
 }
@@ -1109,7 +1548,7 @@ impl DbmApp {
 #[cfg(not(target_os = "macos"))]
 fn menu_row(
     id: &'static str,
-    label: &'static str,
+    label: impl Into<SharedString>,
     shortcut: Option<&'static str>,
     cx: &App,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -1132,7 +1571,7 @@ fn menu_row(
             div()
                 .text_xs()
                 .text_color(cx.theme().foreground)
-                .child(label),
+                .child(label.into()),
         )
         .children(shortcut.map(|sc| {
             div()
@@ -1147,10 +1586,16 @@ fn menu_divider(cx: &App) -> impl IntoElement {
     div().my_1().mx_2().h(px(1.)).bg(cx.theme().border)
 }
 
-fn setting_row(label: &'static str, cx: &App, control: impl IntoElement) -> impl IntoElement {
+fn setting_row(
+    label: impl Into<SharedString>,
+    is_rtl: bool,
+    cx: &App,
+    control: impl IntoElement,
+) -> impl IntoElement {
     div()
         .flex()
         .flex_row()
+        .when(is_rtl, |el| el.flex_row_reverse())
         .items_center()
         .justify_between()
         .gap_3()
@@ -1158,8 +1603,9 @@ fn setting_row(label: &'static str, cx: &App, control: impl IntoElement) -> impl
             div()
                 .text_xs()
                 .font_weight(FontWeight::MEDIUM)
+                .when(is_rtl, |el| el.text_right())
                 .text_color(cx.theme().foreground)
-                .child(label),
+                .child(label.into()),
         )
         .child(control)
 }
@@ -1178,19 +1624,25 @@ fn option_pill(
         .rounded(px(5.))
         .cursor_pointer()
         .bg(if active {
-            cx.theme().accent
+            cx.theme().primary
         } else {
             cx.theme().secondary
         })
-        .hover(|s| s.bg(cx.theme().accent))
+        .hover(|s| {
+            if active {
+                s.bg(cx.theme().primary_hover)
+            } else {
+                s.bg(cx.theme().accent)
+            }
+        })
         .text_xs()
         .font_weight(if active {
-            FontWeight::SEMIBOLD
+            FontWeight::MEDIUM
         } else {
             FontWeight::NORMAL
         })
         .text_color(if active {
-            cx.theme().foreground
+            cx.theme().primary_foreground
         } else {
             cx.theme().muted_foreground
         })

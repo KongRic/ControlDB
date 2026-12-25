@@ -7,7 +7,6 @@ use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::i18n::Locale;
 use crate::ui::app_view::DbmApp;
 
 // =============================================================================
@@ -195,7 +194,7 @@ impl DbmApp {
     // Feature 5: Render Global Quick Search (⌘K)
     // -------------------------------------------------------------------------
     pub(crate) fn render_quick_search_modal(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let is_zh = self.workspace.locale == Locale::ZhCn;
+        let locale = self.workspace.locale;
         let query = self
             .quick_search_input
             .read(cx)
@@ -271,11 +270,7 @@ impl DbmApp {
                                         .p_5()
                                         .text_xs()
                                         .text_color(cx.theme().muted_foreground)
-                                        .child(if is_zh {
-                                            "未找到匹配的连接、库、表、书签、代码片段或工具命令。"
-                                        } else {
-                                            "No matching connections, databases, tables, bookmarks, or commands."
-                                        }),
+                                        .child(locale.t("qs_empty")),
                                 )
                             })
                             .children(hits.into_iter().enumerate().map(|(i, hit)| {
@@ -335,24 +330,24 @@ impl DbmApp {
     }
 
     fn collect_quick_search_hits(&self, query: &str) -> Vec<QuickSearchHit> {
-        let is_zh = self.workspace.locale == Locale::ZhCn;
+        let locale = self.workspace.locale;
         let mut hits = Vec::new();
         let matches = |s: &str| query.is_empty() || s.to_ascii_lowercase().contains(query);
 
         // Quick tool commands
-        let cmds: [(&'static str, &'static str, &'static str); 6] = [
-            ("processlist", if is_zh { "会话监控 / Processlist" } else { "Session Monitor" }, "Tools"),
-            ("schema_diff", if is_zh { "结构对比 (Schema Diff)" } else { "Schema Diff" }, "Tools"),
-            ("data_transfer", if is_zh { "数据传输 (Data Transfer)" } else { "Data Transfer" }, "Tools"),
-            ("er_diagram", if is_zh { "ER 关系图" } else { "ER Diagram" }, "Tools"),
-            ("redis_explorer", if is_zh { "Redis 键值浏览器" } else { "Redis Key Explorer" }, "Tools"),
-            ("new_query", if is_zh { "新建 SQL 查询标签" } else { "New SQL Query Tab" }, "⌘T"),
+        let cmds: [(&'static str, String, &'static str); 6] = [
+            ("processlist", locale.t("qs_cmd_processlist"), "Tools"),
+            ("schema_diff", locale.t("qs_cmd_schema_diff"), "Tools"),
+            ("data_transfer", locale.t("qs_cmd_data_transfer"), "Tools"),
+            ("er_diagram", locale.t("qs_cmd_er_diagram"), "Tools"),
+            ("redis_explorer", locale.t("qs_cmd_redis_explorer"), "Tools"),
+            ("new_query", locale.t("qs_cmd_new_query"), "⌘T"),
         ];
         for (act, title, sub) in cmds {
-            if matches(title) || matches(act) {
+            if matches(&title) || matches(act) {
                 hits.push(QuickSearchHit {
-                    badge: if is_zh { "命令" } else { "CMD" }.to_string(),
-                    title: title.to_string(),
+                    badge: locale.t("qs_badge_cmd"),
+                    title,
                     subtitle: sub.to_string(),
                     target: QuickSearchTarget::Action(act),
                 });
@@ -369,7 +364,7 @@ impl DbmApp {
             for tbl in tables {
                 if matches(tbl) || matches(db) {
                     hits.push(QuickSearchHit {
-                        badge: if is_zh { "表" } else { "TBL" }.to_string(),
+                        badge: locale.t("qs_badge_tbl"),
                         title: tbl.clone(),
                         subtitle: format!("{conn_name} · {db}"),
                         target: QuickSearchTarget::Table {
@@ -395,7 +390,7 @@ impl DbmApp {
             for db in dbs {
                 if matches(db) {
                     hits.push(QuickSearchHit {
-                        badge: if is_zh { "库" } else { "DB" }.to_string(),
+                        badge: locale.t("qs_badge_db"),
                         title: db.clone(),
                         subtitle: conn_name.to_string(),
                         target: QuickSearchTarget::Database {
@@ -425,7 +420,7 @@ impl DbmApp {
         for (idx, bm) in self.bookmarks.iter().enumerate() {
             if matches(&bm.title) {
                 hits.push(QuickSearchHit {
-                    badge: if is_zh { "书签" } else { "BM" }.to_string(),
+                    badge: locale.t("qs_badge_bm"),
                     title: bm.title.clone(),
                     subtitle: String::new(),
                     target: QuickSearchTarget::Bookmark(idx),
@@ -437,7 +432,7 @@ impl DbmApp {
         for sn in &self.snippets {
             if matches(&sn.title) || matches(&sn.sql) {
                 hits.push(QuickSearchHit {
-                    badge: if is_zh { "片段" } else { "SNP" }.to_string(),
+                    badge: locale.t("qs_badge_snp"),
                     title: sn.title.clone(),
                     subtitle: sn.sql.chars().take(40).collect(),
                     target: QuickSearchTarget::Snippet(sn.sql.clone()),
@@ -450,7 +445,7 @@ impl DbmApp {
             if matches(&h.sql) {
                 let compact: String = h.sql.split_whitespace().collect::<Vec<_>>().join(" ");
                 hits.push(QuickSearchHit {
-                    badge: if is_zh { "历史" } else { "HIS" }.to_string(),
+                    badge: locale.t("qs_badge_his"),
                     title: compact.chars().take(52).collect(),
                     subtitle: h.database.clone().unwrap_or_default(),
                     target: QuickSearchTarget::HistorySql(h.sql.clone()),
@@ -466,7 +461,7 @@ impl DbmApp {
     // Feature 6: Render Processlist / Session Monitor Modal
     // -------------------------------------------------------------------------
     pub(crate) fn render_processlist_modal(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let is_zh = self.workspace.locale == Locale::ZhCn;
+        let locale = self.workspace.locale;
         let state = self.processlist.clone();
 
         div()
@@ -506,11 +501,7 @@ impl DbmApp {
                                             .text_base()
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(cx.theme().foreground)
-                                            .child(if is_zh {
-                                                format!("会话监控 (Processlist) — {}", state.conn_name)
-                                            } else {
-                                                format!("Session Monitor — {}", state.conn_name)
-                                            }),
+                                            .child(locale.tf("pl_title", &[("conn", state.conn_name.as_str())])),
                                     )
                                     .when(state.read_only, |el| {
                                         el.child(
@@ -521,7 +512,7 @@ impl DbmApp {
                                                 .bg(cx.theme().red.opacity(0.15))
                                                 .text_xs()
                                                 .text_color(cx.theme().red)
-                                                .child(if is_zh { "只读连接（禁止 KILL）" } else { "Read-Only" }),
+                                                .child(locale.t("pl_readonly_badge")),
                                         )
                                     }),
                             )
@@ -534,7 +525,7 @@ impl DbmApp {
                                         Button::new("pl-refresh-btn")
                                             .xsmall()
                                             .primary()
-                                            .label(if is_zh { "刷新" } else { "Refresh" })
+                                            .label(locale.t("pl_refresh"))
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.refresh_processlist(cx);
                                             })),
@@ -543,7 +534,7 @@ impl DbmApp {
                                         Button::new("pl-close-btn")
                                             .xsmall()
                                             .outline()
-                                            .label(if is_zh { "关闭" } else { "Close" })
+                                            .label(locale.close_btn())
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.processlist.visible = false;
                                                 cx.notify();
@@ -580,7 +571,7 @@ impl DbmApp {
                                         .p_5()
                                         .text_xs()
                                         .text_color(cx.theme().muted_foreground)
-                                        .child(if is_zh { "正在加载活跃会话..." } else { "Loading sessions..." }),
+                                        .child(locale.t("pl_loading")),
                                 )
                             })
                             .when_some(state.result, |el, res| {
@@ -662,7 +653,7 @@ impl DbmApp {
     // Feature 7A: Render Schema Diff Modal
     // -------------------------------------------------------------------------
     pub(crate) fn render_schema_diff_modal(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let is_zh = self.workspace.locale == Locale::ZhCn;
+        let locale = self.workspace.locale;
         let conns = self.workspace.connections.clone();
         let src_name = conns
             .get(self.schema_diff.src_conn_idx)
@@ -710,17 +701,13 @@ impl DbmApp {
                                     .text_base()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(cx.theme().foreground)
-                                    .child(if is_zh {
-                                        "表结构对比与迁移 SQL 生成 (Schema Diff)"
-                                    } else {
-                                        "Schema Diff & Migration SQL"
-                                    }),
+                                    .child(locale.t("sdiff_title")),
                             )
                             .child(
                                 Button::new("sdiff-close-btn")
                                     .xsmall()
                                     .outline()
-                                    .label(if is_zh { "关闭" } else { "Close" })
+                                    .label(locale.close_btn())
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.schema_diff.visible = false;
                                         cx.notify();
@@ -755,7 +742,7 @@ impl DbmApp {
                                                     .text_xs()
                                                     .font_weight(FontWeight::SEMIBOLD)
                                                     .text_color(cx.theme().blue)
-                                                    .child(if is_zh { "源表（期望结构）" } else { "Source (Desired)" }),
+                                                    .child(locale.t("sdiff_source")),
                                             )
                                             .child(
                                                 Button::new("sdiff-src-conn-btn")
@@ -796,7 +783,7 @@ impl DbmApp {
                                                     .text_xs()
                                                     .font_weight(FontWeight::SEMIBOLD)
                                                     .text_color(cx.theme().green)
-                                                    .child(if is_zh { "目标表（待升级）" } else { "Target (To Alter)" }),
+                                                    .child(locale.t("sdiff_target")),
                                             )
                                             .child(
                                                 Button::new("sdiff-dst-conn-btn")
@@ -839,11 +826,9 @@ impl DbmApp {
                                             .primary()
                                             .disabled(loading)
                                             .label(if loading {
-                                                if is_zh { "对比中..." } else { "Comparing..." }
-                                            } else if is_zh {
-                                                "开始对比"
+                                                locale.t("sdiff_comparing")
                                             } else {
-                                                "Compare"
+                                                locale.t("sdiff_compare")
                                             })
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.run_schema_diff(cx);
@@ -854,7 +839,7 @@ impl DbmApp {
                                             Button::new("sdiff-copy-btn")
                                                 .small()
                                                 .outline()
-                                                .label(if is_zh { "复制 SQL" } else { "Copy SQL" })
+                                                .label(locale.t("td_copy_sql"))
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                     cx.write_to_clipboard(ClipboardItem::new_string(
                                                         diff_sql_copy.clone(),
@@ -868,7 +853,7 @@ impl DbmApp {
                                             Button::new("sdiff-open-btn")
                                                 .small()
                                                 .outline()
-                                                .label(if is_zh { "在查询中打开" } else { "Open in Query" })
+                                                .label(locale.t("sdiff_open_query"))
                                                 .on_click(cx.listener(move |this, _, window, cx| {
                                                     this.schema_diff.visible = false;
                                                     this.load_sql_into_new_query_tab(
@@ -905,12 +890,7 @@ impl DbmApp {
                             .text_xs()
                             .text_color(cx.theme().foreground)
                             .child(if diff_sql.is_empty() {
-                                if is_zh {
-                                    "-- 点击「开始对比」生成增量 ALTER TABLE 迁移脚本"
-                                } else {
-                                    "-- Click Compare to generate incremental ALTER TABLE statements"
-                                }
-                                .to_string()
+                                locale.t("sdiff_placeholder_sql")
                             } else {
                                 diff_sql
                             }),
@@ -922,7 +902,7 @@ impl DbmApp {
     // Feature 7B: Render Data Transfer Modal
     // -------------------------------------------------------------------------
     pub(crate) fn render_data_transfer_modal(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let is_zh = self.workspace.locale == Locale::ZhCn;
+        let locale = self.workspace.locale;
         let conns = self.workspace.connections.clone();
         let src_name = conns
             .get(self.data_transfer.src_conn_idx)
@@ -966,17 +946,13 @@ impl DbmApp {
                                     .text_base()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(cx.theme().foreground)
-                                    .child(if is_zh {
-                                        "跨库数据传输 (Data Transfer)"
-                                    } else {
-                                        "Cross-Connection Data Transfer"
-                                    }),
+                                    .child(locale.t("dt_title")),
                             )
                             .child(
                                 Button::new("dt-close-btn")
                                     .xsmall()
                                     .outline()
-                                    .label(if is_zh { "关闭" } else { "Close" })
+                                    .label(locale.close_btn())
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.data_transfer.visible = false;
                                         cx.notify();
@@ -1010,7 +986,7 @@ impl DbmApp {
                                                     .text_xs()
                                                     .font_weight(FontWeight::SEMIBOLD)
                                                     .text_color(cx.theme().blue)
-                                                    .child(if is_zh { "数据源" } else { "Source" }),
+                                                    .child(locale.t("dt_source")),
                                             )
                                             .child(
                                                 Button::new("dt-src-conn-btn")
@@ -1051,7 +1027,7 @@ impl DbmApp {
                                                     .text_xs()
                                                     .font_weight(FontWeight::SEMIBOLD)
                                                     .text_color(cx.theme().green)
-                                                    .child(if is_zh { "目标库" } else { "Target" }),
+                                                    .child(locale.t("dt_target")),
                                             )
                                             .child(
                                                 Button::new("dt-dst-conn-btn")
@@ -1088,7 +1064,7 @@ impl DbmApp {
                                         div()
                                             .text_xs()
                                             .text_color(cx.theme().muted_foreground)
-                                            .child(if is_zh { "最大迁移行数:" } else { "Row Limit:" }),
+                                            .child(locale.t("dt_row_limit")),
                                     )
                                     .child(div().w(px(110.)).child(Input::new(&self.data_transfer.limit_input).small())),
                             )
@@ -1098,11 +1074,9 @@ impl DbmApp {
                                     .primary()
                                     .disabled(running)
                                     .label(if running {
-                                        if is_zh { "传输中..." } else { "Transferring..." }
-                                    } else if is_zh {
-                                        "开始批量传输"
+                                        locale.t("dt_transferring")
                                     } else {
-                                        "Start Transfer"
+                                        locale.t("dt_start")
                                     })
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.run_data_transfer(cx);
@@ -1138,7 +1112,7 @@ impl DbmApp {
     // Feature 8: Render Redis Dedicated Key Explorer Modal
     // -------------------------------------------------------------------------
     pub(crate) fn render_redis_explorer_modal(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let is_zh = self.workspace.locale == Locale::ZhCn;
+        let locale = self.workspace.locale;
         let filter = self
             .redis_explorer
             .filter_input
@@ -1192,11 +1166,13 @@ impl DbmApp {
                                     .text_base()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(cx.theme().foreground)
-                                    .child(if is_zh {
-                                        format!("Redis 键值浏览器 — {conn_name} ({} keys)", filtered_keys.len())
-                                    } else {
-                                        format!("Redis Key Explorer — {conn_name} ({} keys)", filtered_keys.len())
-                                    }),
+                                    .child(locale.tf(
+                                        "redis_title",
+                                        &[
+                                            ("conn", conn_name.as_str()),
+                                            ("count", filtered_keys.len().to_string().as_str()),
+                                        ],
+                                    )),
                             )
                             .child(
                                 div()
@@ -1207,7 +1183,7 @@ impl DbmApp {
                                         Button::new("redis-refresh-btn")
                                             .xsmall()
                                             .primary()
-                                            .label(if is_zh { "刷新 Keys" } else { "Refresh" })
+                                            .label(locale.t("redis_refresh"))
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.refresh_redis_explorer_keys(cx);
                                             })),
@@ -1216,7 +1192,7 @@ impl DbmApp {
                                         Button::new("redis-close-btn")
                                             .xsmall()
                                             .outline()
-                                            .label(if is_zh { "关闭" } else { "Close" })
+                                            .label(locale.close_btn())
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.redis_explorer.visible = false;
                                                 cx.notify();
@@ -1424,12 +1400,7 @@ impl DbmApp {
                                             .text_xs()
                                             .text_color(cx.theme().foreground)
                                             .child(if raw_preview.is_empty() {
-                                                if is_zh {
-                                                    "点击左侧 Key 查看键值内容、类型与 TTL。"
-                                                } else {
-                                                    "Select a key on the left to inspect its value, type, and TTL."
-                                                }
-                                                .to_string()
+                                                locale.t("redis_select_hint")
                                             } else {
                                                 raw_preview
                                             }),
@@ -1443,7 +1414,7 @@ impl DbmApp {
     // Feature 9: Render ER Relationship Diagram Modal
     // -------------------------------------------------------------------------
     pub(crate) fn render_er_diagram_modal(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let is_zh = self.workspace.locale == Locale::ZhCn;
+        let locale = self.workspace.locale;
         let state = self.er_diagram.clone();
         let conn_id_opt = state.conn_id.clone();
         let db_name = state.database.clone();
@@ -1479,27 +1450,20 @@ impl DbmApp {
                                     .text_base()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(cx.theme().foreground)
-                                    .child(if is_zh {
-                                        format!(
-                                            "ER 关系图 — {} ({} 张表, {} 条关联)",
-                                            state.database,
-                                            state.tables.len(),
-                                            state.relations.len()
-                                        )
-                                    } else {
-                                        format!(
-                                            "ER Diagram — {} ({} tables, {} relations)",
-                                            state.database,
-                                            state.tables.len(),
-                                            state.relations.len()
-                                        )
-                                    }),
+                                    .child(locale.tf(
+                                        "er_title",
+                                        &[
+                                            ("db", state.database.as_str()),
+                                            ("tables", state.tables.len().to_string().as_str()),
+                                            ("rels", state.relations.len().to_string().as_str()),
+                                        ],
+                                    )),
                             )
                             .child(
                                 Button::new("er-close-btn")
                                     .xsmall()
                                     .outline()
-                                    .label(if is_zh { "关闭" } else { "Close" })
+                                    .label(locale.close_btn())
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.er_diagram.visible = false;
                                         cx.notify();
@@ -1648,11 +1612,7 @@ impl DbmApp {
                                             .text_xs()
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(cx.theme().foreground)
-                                            .child(if is_zh {
-                                                "表关联关系（外键 + 智能推断）"
-                                            } else {
-                                                "Relationships (FK + Inferred)"
-                                            }),
+                                            .child(locale.t("er_rels_header")),
                                     )
                                     .child(
                                         div()
@@ -1668,18 +1628,14 @@ impl DbmApp {
                                                     div()
                                                         .text_xs()
                                                         .text_color(cx.theme().muted_foreground)
-                                                        .child(if is_zh {
-                                                            "未检测到外键或 *_id 命名关联。"
-                                                        } else {
-                                                            "No foreign keys or *_id relations detected."
-                                                        }),
+                                                        .child(locale.t("er_rels_empty")),
                                                 )
                                             })
                                             .children(state.relations.into_iter().map(|rel| {
                                                 let badge_lbl = if rel.inferred {
-                                                    if is_zh { "推断" } else { "INF" }
+                                                    locale.t("er_badge_inferred")
                                                 } else {
-                                                    "FK"
+                                                    "FK".to_string()
                                                 };
                                                 let badge_col = if rel.inferred {
                                                     cx.theme().muted_foreground

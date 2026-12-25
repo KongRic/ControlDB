@@ -12,67 +12,159 @@ use crate::model::{ConnectionConfig, QueryResult};
 const KEYCHAIN_SERVICE: &str = "ControlDB";
 const KEYCHAIN_SENTINEL: &str = "__KEYCHAIN__";
 
-#[cfg(target_os = "macos")]
-fn keychain_set_password(account: &str, password: &str) -> bool {
-    std::process::Command::new("/usr/bin/security")
-        .args([
-            "add-generic-password",
-            "-U",
-            "-s",
-            KEYCHAIN_SERVICE,
-            "-a",
-            account,
-            "-w",
-            password,
-        ])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+/// Cross-platform credential storage abstraction so connection passwords are stored in the OS
+/// secret manager when available (macOS Keychain, Linux `secret-tool`) and fall back cleanly.
+pub trait SecretStore: Send + Sync {
+    fn set_secret(&self, account: &str, secret: &str) -> bool;
+    fn get_secret(&self, account: &str) -> Option<String>;
+    fn delete_secret(&self, account: &str);
 }
 
 #[cfg(target_os = "macos")]
-fn keychain_get_password(account: &str) -> Option<String> {
-    let output = std::process::Command::new("/usr/bin/security")
-        .args([
-            "find-generic-password",
-            "-s",
-            KEYCHAIN_SERVICE,
-            "-a",
-            account,
-            "-w",
-        ])
-        .stderr(std::process::Stdio::null())
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
+struct MacOsKeychainStore;
+
+#[cfg(target_os = "macos")]
+impl SecretStore for MacOsKeychainStore {
+    fn set_secret(&self, account: &str, secret: &str) -> bool {
+        std::process::Command::new("/usr/bin/security")
+            .args([
+                "add-generic-password",
+                "-U",
+                "-s",
+                KEYCHAIN_SERVICE,
+                "-a",
+                account,
+                "-w",
+                secret,
+            ])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
     }
-    let raw = String::from_utf8(output.stdout).ok()?;
-    Some(raw.trim_end_matches(['\r', '\n']).to_string())
+
+    fn get_secret(&self, account: &str) -> Option<String> {
+        let output = std::process::Command::new("/usr/bin/security")
+            .args([
+                "find-generic-password",
+                "-s",
+                KEYCHAIN_SERVICE,
+                "-a",
+                account,
+                "-w",
+            ])
+            .stderr(std::process::Stdio::null())
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let raw = String::from_utf8(output.stdout).ok()?;
+        Some(raw.trim_end_matches(['\r', '\n']).to_string())
+    }
+
+    fn delete_secret(&self, account: &str) {
+        let _ = std::process::Command::new("/usr/bin/security")
+            .args([
+                "delete-generic-password",
+                "-s",
+                KEYCHAIN_SERVICE,
+                "-a",
+                account,
+            ])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(target_os = "linux")]
+struct LinuxSecretToolStore;
+
+#[cfg(target_os = "linux")]
+impl SecretStore for LinuxSecretToolStore {
+    fn set_secret(&self, account: &str, secret: &str) -> bool {
+        let Ok(mut child) = std::process::Command::new("secret-tool")
+            .args([
+                "store",
+                "--label=ControlDB Connection Password",
+                "service",
+                KEYCHAIN_SERVICE,
+                "account",
+                account,
+            ])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+        else {
+            return false;
+        };
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(secret.as_bytes());
+        }
+        child.wait().map(|s| s.success()).unwrap_or(false)
+    }
+
+    fn get_secret(&self, account: &str) -> Option<String> {
+        let output = std::process::Command::new("secret-tool")
+            .args(["lookup", "service", KEYCHAIN_SERVICE, "account", account])
+            .stderr(std::process::Stdio::null())
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let raw = String::from_utf8(output.stdout).ok()?;
+        Some(raw.trim_end_matches(['\r', '\n']).to_string())
+    }
+
+    fn delete_secret(&self, account: &str) {
+        let _ = std::process::Command::new("secret-tool")
+            .args(["clear", "service", KEYCHAIN_SERVICE, "account", account])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+struct NoopSecretStore;
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+impl SecretStore for NoopSecretStore {
+    fn set_secret(&self, _account: &str, _secret: &str) -> bool {
+        false
+    }
+    fn get_secret(&self, _account: &str) -> Option<String> {
+        None
+    }
+    fn delete_secret(&self, _account: &str) {}
+}
+
+/// Return the default platform-appropriate secret store backend.
+pub fn default_secret_store() -> Box<dyn SecretStore> {
+    #[cfg(target_os = "macos")]
+    {
+        Box::new(MacOsKeychainStore)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        Box::new(LinuxSecretToolStore)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        Box::new(NoopSecretStore)
+    }
+}
+
 pub fn delete_keychain_password(account: &str) {
-    let _ = std::process::Command::new("/usr/bin/security")
-        .args([
-            "delete-generic-password",
-            "-s",
-            KEYCHAIN_SERVICE,
-            "-a",
-            account,
-        ])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status();
+    default_secret_store().delete_secret(account);
 }
 
-#[cfg(not(target_os = "macos"))]
-pub fn delete_keychain_password(_account: &str) {}
-
-/// JSON file repository for saved connection profiles, storing passwords in macOS Keychain
-/// when available and falling back gracefully on other platforms.
+/// JSON file repository for saved connection profiles, storing passwords via the platform
+/// `SecretStore` when available and falling back gracefully on other platforms.
 pub struct ConnectionStore {
     file_path: PathBuf,
 }
@@ -97,20 +189,10 @@ impl ConnectionStore {
         let mut connections: Vec<ConnectionConfig> = serde_json::from_str(&raw)
             .map_err(|e| DbmError::Storage(format!("Failed to parse connections.json: {e}")))?;
 
-        #[cfg(target_os = "macos")]
-        {
-            for conn in &mut connections {
-                if conn.password == KEYCHAIN_SENTINEL {
-                    conn.password = keychain_get_password(&conn.id).unwrap_or_default();
-                }
-            }
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            for conn in &mut connections {
-                if conn.password == KEYCHAIN_SENTINEL {
-                    conn.password.clear();
-                }
+        let secrets = default_secret_store();
+        for conn in &mut connections {
+            if conn.password == KEYCHAIN_SENTINEL {
+                conn.password = secrets.get_secret(&conn.id).unwrap_or_default();
             }
         }
 
@@ -123,13 +205,13 @@ impl ConnectionStore {
                 .map_err(|e| DbmError::Storage(format!("Failed to create config dir: {e}")))?;
         }
 
-        #[cfg(target_os = "macos")]
+        let secrets = default_secret_store();
         let to_persist: Vec<ConnectionConfig> = connections
             .iter()
             .cloned()
             .map(|mut conn| {
                 if !conn.password.is_empty() && conn.password != KEYCHAIN_SENTINEL {
-                    if keychain_set_password(&conn.id, &conn.password) {
+                    if secrets.set_secret(&conn.id, &conn.password) {
                         conn.password = KEYCHAIN_SENTINEL.to_string();
                     }
                 }
@@ -137,15 +219,58 @@ impl ConnectionStore {
             })
             .collect();
 
-        #[cfg(not(target_os = "macos"))]
-        let to_persist: Vec<ConnectionConfig> = connections.to_vec();
-
         let json = serde_json::to_string_pretty(&to_persist)
             .map_err(|e| DbmError::Storage(format!("Failed to serialize connections: {e}")))?;
         fs::write(&self.file_path, json).map_err(|e| {
             DbmError::Storage(format!("Failed to write {}: {e}", self.file_path.display()))
         })
     }
+}
+
+/// Export connection profiles to a sanitized JSON file in Downloads with all passwords redacted.
+pub fn export_connections_sanitized_json(connections: &[ConnectionConfig]) -> DbmResult<PathBuf> {
+    let dir = dirs::download_dir()
+        .or_else(dirs::home_dir)
+        .ok_or_else(|| DbmError::Storage("Cannot determine Downloads directory".into()))?;
+    fs::create_dir_all(&dir)
+        .map_err(|e| DbmError::Storage(format!("Failed to create export dir: {e}")))?;
+
+    let sanitized: Vec<ConnectionConfig> = connections
+        .iter()
+        .cloned()
+        .map(|mut c| {
+            c.password.clear();
+            c
+        })
+        .collect();
+
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let path = dir.join(format!("dbm_connections_{ts}.json"));
+    let json = serde_json::to_string_pretty(&sanitized)
+        .map_err(|e| DbmError::Storage(format!("Failed to serialize connections: {e}")))?;
+    fs::write(&path, json).map_err(|e| {
+        DbmError::Storage(format!("Failed to write {}: {e}", path.display()))
+    })?;
+    Ok(path)
+}
+
+/// Parse connection profiles from an imported JSON string, clearing any keychain sentinels
+/// and ensuring every profile has a non-empty ID.
+pub fn parse_imported_connections_json(raw: &str) -> DbmResult<Vec<ConnectionConfig>> {
+    let mut items: Vec<ConnectionConfig> = serde_json::from_str(raw)
+        .map_err(|e| DbmError::Storage(format!("Invalid connections JSON: {e}")))?;
+    for conn in &mut items {
+        if conn.id.trim().is_empty() {
+            conn.id = uuid::Uuid::new_v4().to_string();
+        }
+        if conn.password == KEYCHAIN_SENTINEL {
+            conn.password.clear();
+        }
+    }
+    Ok(items)
 }
 
 /// Locally persisted metadata cache (databases and tables per connection) so expanding
@@ -516,12 +641,36 @@ pub struct AppSettings {
     pub dark_mode: bool,
     #[serde(default)]
     pub locale_en: bool,
+    #[serde(default)]
+    pub locale: String,
     #[serde(default = "default_page_size_value")]
     pub default_page_size: usize,
     #[serde(default = "default_true")]
     pub autocomplete_enabled: bool,
     #[serde(default = "default_true")]
     pub show_line_numbers: bool,
+    #[serde(default = "default_accent_theme")]
+    pub accent_theme: String,
+    #[serde(default)]
+    pub background_image: Option<String>,
+    #[serde(default = "default_bg_opacity")]
+    pub background_opacity: u8,
+    #[serde(default = "default_bg_brightness")]
+    pub background_brightness: u8,
+}
+
+impl AppSettings {
+    /// Resolve the active BCP-47 locale code, seamlessly migrating legacy `locale_en` configs.
+    pub fn resolved_locale_code(&self) -> &str {
+        let trimmed = self.locale.trim();
+        if !trimmed.is_empty() {
+            trimmed
+        } else if self.locale_en {
+            "en-US"
+        } else {
+            "zh-CN"
+        }
+    }
 }
 
 fn default_page_size_value() -> usize {
@@ -532,14 +681,31 @@ fn default_true() -> bool {
     true
 }
 
+fn default_accent_theme() -> String {
+    "default".to_string()
+}
+
+fn default_bg_opacity() -> u8 {
+    30
+}
+
+fn default_bg_brightness() -> u8 {
+    100
+}
+
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
             dark_mode: false,
             locale_en: false,
+            locale: "zh-CN".to_string(),
             default_page_size: default_page_size_value(),
             autocomplete_enabled: true,
             show_line_numbers: true,
+            accent_theme: default_accent_theme(),
+            background_image: None,
+            background_opacity: default_bg_opacity(),
+            background_brightness: default_bg_brightness(),
         }
     }
 }

@@ -104,17 +104,10 @@ impl DbmApp {
         let r_cnt = target_rows.len();
         let c_cnt = target_cols.len();
         cx.write_to_clipboard(ClipboardItem::new_string(lines.join("\n")));
-        let msg = if self.workspace.locale == Locale::ZhCn {
-            if with_headers {
-                format!("已复制 {r_cnt}×{c_cnt} 个单元格（含列名）")
-            } else {
-                format!("已复制 {r_cnt}×{c_cnt} 个单元格")
-            }
-        } else if with_headers {
-            format!("Copied {r_cnt}×{c_cnt} cells with headers")
-        } else {
-            format!("Copied {r_cnt}×{c_cnt} cells")
-        };
+        let r_s = r_cnt.to_string();
+        let c_s = c_cnt.to_string();
+        let key = if with_headers { "copy_cells_with_headers" } else { "copy_cells_plain" };
+        let msg = self.workspace.locale.tf(key, &[("rows", &r_s), ("cols", &c_s)]);
         self.set_copy_status(tab_id, msg, cx);
         true
     }
@@ -132,11 +125,7 @@ impl DbmApp {
         };
         let name = col.name.clone();
         cx.write_to_clipboard(ClipboardItem::new_string(name.clone()));
-        let msg = if self.workspace.locale == Locale::ZhCn {
-            format!("已复制列名：{name}")
-        } else {
-            format!("Copied column name: {name}")
-        };
+        let msg = self.workspace.locale.tf("copy_col_name_one", &[("name", &name)]);
         self.set_copy_status(tab_id, msg, cx);
     }
 
@@ -161,11 +150,8 @@ impl DbmApp {
         let text = names.join("\t");
         let count = names.len();
         cx.write_to_clipboard(ClipboardItem::new_string(text));
-        let msg = if self.workspace.locale == Locale::ZhCn {
-            format!("已复制 {count} 个列名")
-        } else {
-            format!("Copied {count} column name(s)")
-        };
+        let c_s = count.to_string();
+        let msg = self.workspace.locale.tf("copy_col_names_many", &[("count", &c_s)]);
         self.set_copy_status(tab_id, msg, cx);
     }
 
@@ -202,11 +188,8 @@ impl DbmApp {
         }
         let row_count = visual_rows.len();
         cx.write_to_clipboard(ClipboardItem::new_string(lines.join("\n")));
-        let msg = if self.workspace.locale == Locale::ZhCn {
-            format!("已复制列「{col_name}」的 {row_count} 行数据")
-        } else {
-            format!("Copied {row_count} row(s) from column '{col_name}'")
-        };
+        let r_s = row_count.to_string();
+        let msg = self.workspace.locale.tf("copy_col_rows", &[("col", &col_name), ("rows", &r_s)]);
         self.set_copy_status(tab_id, msg, cx);
     }
 
@@ -257,11 +240,9 @@ impl DbmApp {
         let col_count = ordered_cols.len();
         let row_count = visual_rows.len();
         cx.write_to_clipboard(ClipboardItem::new_string(lines.join("\n")));
-        let msg = if self.workspace.locale == Locale::ZhCn {
-            format!("已复制 {col_count} 列（共 {row_count} 行）")
-        } else {
-            format!("Copied {col_count} column(s) ({row_count} rows)")
-        };
+        let c_s = col_count.to_string();
+        let r_s = row_count.to_string();
+        let msg = self.workspace.locale.tf("copy_cols_rows", &[("cols", &c_s), ("rows", &r_s)]);
         self.set_copy_status(tab_id, msg, cx);
         true
     }
@@ -321,17 +302,9 @@ impl DbmApp {
 
         let row_count = ordered_rows.len();
         cx.write_to_clipboard(ClipboardItem::new_string(lines.join("\n")));
-        let msg = if self.workspace.locale == Locale::ZhCn {
-            if with_headers {
-                format!("已复制 {row_count} 行（含表头）")
-            } else {
-                format!("已复制 {row_count} 行")
-            }
-        } else if with_headers {
-            format!("Copied {row_count} row(s) with headers")
-        } else {
-            format!("Copied {row_count} row(s)")
-        };
+        let r_s = row_count.to_string();
+        let key = if with_headers { "copy_rows_with_headers" } else { "copy_rows_plain" };
+        let msg = self.workspace.locale.tf(key, &[("rows", &r_s)]);
         self.set_copy_status(tab_id, msg, cx);
         true
     }

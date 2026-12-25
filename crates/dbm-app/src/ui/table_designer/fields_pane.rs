@@ -2,7 +2,7 @@ use super::*;
 
 impl DbmApp {
     pub(super) fn render_designer_fields_pane(&mut self, tab_id: u64, cx: &mut Context<Self>) -> AnyElement {
-        let is_zh = self.workspace.locale == Locale::ZhCn;
+        let locale = self.workspace.locale;
         let Some(designer) = self.active_tab().and_then(|t| t.designer.as_ref()) else {
             return div().flex_1().into_any_element();
         };
@@ -76,24 +76,16 @@ impl DbmApp {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(cx.theme().muted_foreground)
                     .child(div().w(px(28.)).text_center().child("#"))
-                    .child(div().w(px(160.)).child(if is_zh { "名称" } else { "Name" }))
-                    .child(div().w(px(145.)).child(if is_zh { "类型" } else { "Type" }))
-                    .child(div().w(px(72.)).child(if is_zh { "长度" } else { "Length" }))
-                    .child(div().w(px(64.)).child(if is_zh { "小数点" } else { "Dec" }))
-                    .child(div().w(px(62.)).text_center().child(if is_zh {
-                        "不是 null"
-                    } else {
-                        "Not Null"
-                    }))
+                    .child(div().w(px(160.)).child(locale.t("td_col_name")))
+                    .child(div().w(px(145.)).child(locale.t("td_col_type")))
+                    .child(div().w(px(72.)).child(locale.t("td_col_length")))
+                    .child(div().w(px(64.)).child(locale.t("td_col_decimals")))
+                    .child(div().w(px(62.)).text_center().child(locale.t("td_col_not_null")))
                     .when(is_create, |el| {
-                        el.child(div().w(px(50.)).text_center().child(if is_zh {
-                            "主键"
-                        } else {
-                            "Key"
-                        }))
+                        el.child(div().w(px(50.)).text_center().child(locale.t("td_col_key")))
                     })
-                    .child(div().w(px(50.)).text_center().child(if is_zh { "自增" } else { "AI" }))
-                    .child(div().flex_1().child(if is_zh { "注释" } else { "Comment" })),
+                    .child(div().w(px(50.)).text_center().child(locale.t("td_col_ai")))
+                    .child(div().flex_1().child(locale.t("td_col_comment"))),
             )
             // Scrollable Field Rows
             .child(
@@ -263,15 +255,15 @@ impl DbmApp {
             )| {
                 let is_mysql = kind == DatabaseKind::MySql;
                 let supports_unsigned = matches!(kind, DatabaseKind::MySql | DatabaseKind::Doris);
-                let title = if is_zh {
-                    format!("字段属性 — 第 {} 行 ({field_name})", sel_idx + 1)
-                } else {
-                    format!("Field Properties — Row {} ({field_name})", sel_idx + 1)
-                };
-                let default_lbl = if is_zh { "(默认)" } else { "(Default)" };
-                let charset_opts = plain_options(MYSQL_CHARSETS, Some(default_lbl));
+                let row_num = (sel_idx + 1).to_string();
+                let title = locale.tf(
+                    "td_field_props_title",
+                    &[("row", row_num.as_str()), ("name", field_name.as_str())],
+                );
+                let default_lbl = locale.t("td_default_opt");
+                let charset_opts = plain_options(MYSQL_CHARSETS, Some(&default_lbl));
                 let collation_opts =
-                    plain_options(mysql_collations_for_charset(&charset), Some(default_lbl));
+                    plain_options(mysql_collations_for_charset(&charset), Some(&default_lbl));
                 let charset_for_dd = charset.clone();
                 let collation_for_dd = collation.clone();
 
@@ -305,16 +297,16 @@ impl DbmApp {
                                     .w(px(76.))
                                     .text_xs()
                                     .text_color(cx.theme().muted_foreground)
-                                    .child(if is_zh { "默认值:" } else { "Default:" }),
+                                    .child(locale.t("td_default_label")),
                             )
                             .child(div().w(px(240.)).child(Input::new(&def_in).small()))
                             .children(
                                 [
-                                    (if is_zh { "无" } else { "None" }, ""),
-                                    ("NULL", "NULL"),
-                                    ("空串 ''", "''"),
-                                    ("0", "0"),
-                                    ("CURRENT_TIMESTAMP", "CURRENT_TIMESTAMP"),
+                                    (locale.t("td_none"), ""),
+                                    ("NULL".to_string(), "NULL"),
+                                    (locale.t("td_empty_str"), "''"),
+                                    ("0".to_string(), "0"),
+                                    ("CURRENT_TIMESTAMP".to_string(), "CURRENT_TIMESTAMP"),
                                 ]
                                 .into_iter()
                                 .enumerate()
@@ -355,11 +347,11 @@ impl DbmApp {
                                     .w(px(76.))
                                     .text_xs()
                                     .text_color(cx.theme().muted_foreground)
-                                    .child(if is_zh { "约束属性:" } else { "Flags:" }),
+                                    .child(locale.t("td_flags_label")),
                             )
                             .child(flag_toggle_pill(
                                 "td-flag-nn",
-                                if is_zh { "不是 null" } else { "Not Null" },
+                                locale.t("td_col_not_null"),
                                 !nullable,
                                 cx,
                                 cx.listener(move |this, _, _, cx| {
@@ -376,7 +368,7 @@ impl DbmApp {
                             .when(is_create, |el| {
                                 el.child(flag_toggle_pill(
                                     "td-flag-pk",
-                                    if is_zh { "主键" } else { "Primary Key" },
+                                    locale.t("td_flag_pk"),
                                     pk,
                                     cx,
                                     cx.listener(move |this, _, _, cx| {
@@ -396,7 +388,7 @@ impl DbmApp {
                             })
                             .child(flag_toggle_pill(
                                 "td-flag-ai",
-                                if is_zh { "自动递增" } else { "Auto Increment" },
+                                locale.t("td_flag_ai"),
                                 ai,
                                 cx,
                                 cx.listener(move |this, _, _, cx| {
@@ -413,7 +405,7 @@ impl DbmApp {
                             .when(supports_unsigned, |el| {
                                 el.child(flag_toggle_pill(
                                     "td-flag-unsigned",
-                                    if is_zh { "无符号 (UNSIGNED)" } else { "Unsigned" },
+                                    locale.t("td_flag_unsigned"),
                                     unsigned,
                                     cx,
                                     cx.listener(move |this, _, _, cx| {
@@ -431,7 +423,7 @@ impl DbmApp {
                             .when(is_mysql, |el| {
                                 el.child(flag_toggle_pill(
                                     "td-flag-zerofill",
-                                    if is_zh { "填充零 (ZEROFILL)" } else { "Zerofill" },
+                                    locale.t("td_flag_zerofill"),
                                     zerofill,
                                     cx,
                                     cx.listener(move |this, _, _, cx| {
@@ -447,11 +439,7 @@ impl DbmApp {
                                 ))
                                 .child(flag_toggle_pill(
                                     "td-flag-onupdate",
-                                    if is_zh {
-                                        "根据当前时间戳更新"
-                                    } else {
-                                        "ON UPDATE CURRENT_TIMESTAMP"
-                                    },
+                                    locale.t("td_flag_onupdate"),
                                     on_update_ts,
                                     cx,
                                     cx.listener(move |this, _, _, cx| {
@@ -481,13 +469,13 @@ impl DbmApp {
                                         .w(px(76.))
                                         .text_xs()
                                         .text_color(cx.theme().muted_foreground)
-                                        .child(if is_zh { "字符集:" } else { "Charset:" }),
+                                        .child(locale.t("td_charset_label")),
                                 )
                                 .child(designer_select_box(
                                     SharedString::from("td-field-charset-sel"),
                                     px(150.),
                                     charset,
-                                    default_lbl,
+                                    &default_lbl,
                                     cx,
                                     cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                                         this.open_designer_dropdown(
@@ -505,13 +493,13 @@ impl DbmApp {
                                     div()
                                         .text_xs()
                                         .text_color(cx.theme().muted_foreground)
-                                        .child(if is_zh { "排序规则:" } else { "Collation:" }),
+                                        .child(locale.t("td_collation_label")),
                                 )
                                 .child(designer_select_box(
                                     SharedString::from("td-field-collation-sel"),
                                     px(210.),
                                     collation,
-                                    default_lbl,
+                                    &default_lbl,
                                     cx,
                                     cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                                         this.open_designer_dropdown(

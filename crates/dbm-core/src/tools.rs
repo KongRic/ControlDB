@@ -1059,6 +1059,26 @@ pub fn parse_foreign_keys_result(res: &QueryResult) -> Vec<(String, String, Stri
         .collect()
 }
 
+/// Options controlling SQL dump generation for a single table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TableDumpOptions {
+    pub include_structure: bool,
+    pub include_data: bool,
+    pub include_drop_table: bool,
+    pub batch_size: usize,
+}
+
+impl Default for TableDumpOptions {
+    fn default() -> Self {
+        Self {
+            include_structure: true,
+            include_data: true,
+            include_drop_table: true,
+            batch_size: 200,
+        }
+    }
+}
+
 /// Build a `.sql` dump for a single table (structure + optional batched INSERT data).
 pub fn build_table_dump_sql(
     kind: DatabaseKind,
@@ -1067,25 +1087,55 @@ pub fn build_table_dump_sql(
     create_ddl: Option<&str>,
     data_result: Option<&QueryResult>,
 ) -> String {
+    build_table_dump_sql_with_options(
+        kind,
+        database,
+        table,
+        create_ddl,
+        data_result,
+        TableDumpOptions {
+            include_structure: true,
+            include_data: data_result.is_some(),
+            include_drop_table: true,
+            batch_size: 200,
+        },
+    )
+}
+
+/// Build a `.sql` dump for a single table with fine-grained structure/data/DROP options.
+pub fn build_table_dump_sql_with_options(
+    kind: DatabaseKind,
+    database: &str,
+    table: &str,
+    create_ddl: Option<&str>,
+    data_result: Option<&QueryResult>,
+    options: TableDumpOptions,
+) -> String {
     let mut out = String::new();
-    out.push_str(&format!(
-        "-- ----------------------------\n\
-         -- Table structure for {table}\n\
-         -- ----------------------------\n"
-    ));
     let target = kind.qualified_table(database, table);
-    out.push_str(&format!("DROP TABLE IF EXISTS {target};\n"));
-    if let Some(ddl) = create_ddl.map(str::trim).filter(|s| !s.is_empty()) {
-        out.push_str(ddl);
-        if !ddl.ends_with(';') {
-            out.push(';');
+
+    if options.include_structure {
+        out.push_str(&format!(
+            "-- ----------------------------\n\
+             -- Table structure for {table}\n\
+             -- ----------------------------\n"
+        ));
+        if options.include_drop_table {
+            out.push_str(&format!("DROP TABLE IF EXISTS {target};\n"));
         }
-        out.push_str("\n\n");
-    } else {
-        out.push_str("-- (DDL not available for this engine)\n\n");
+        if let Some(ddl) = create_ddl.map(str::trim).filter(|s| !s.is_empty()) {
+            out.push_str(ddl);
+            if !ddl.ends_with(';') {
+                out.push(';');
+            }
+            out.push_str("\n\n");
+        } else {
+            out.push_str("-- (DDL not available for this engine)\n\n");
+        }
     }
 
-    if let Some(res) = data_result
+    if options.include_data
+        && let Some(res) = data_result
         && !res.rows.is_empty()
         && !res.columns.is_empty()
     {
@@ -1111,7 +1161,8 @@ pub fn build_table_dump_sql(
                     .collect()
             })
             .collect();
-        let inserts = build_batch_insert_statements(kind, &target, &col_names, &str_rows, 200);
+        let batch = options.batch_size.max(1);
+        let inserts = build_batch_insert_statements(kind, &target, &col_names, &str_rows, batch);
         for stmt in inserts {
             out.push_str(&stmt);
             out.push('\n');

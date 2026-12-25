@@ -279,11 +279,10 @@ impl DbmApp {
                 } else {
                     0
                 };
-                self.workspace.status_message = Some(if self.workspace.locale == Locale::ZhCn {
-                    format!("已加入暂存队列（当前共 {count} 条待提交修改）。")
-                } else {
-                    format!("Staged edit ({count} pending change(s)).")
-                });
+                let c_s = count.to_string();
+                self.workspace.status_message = Some(
+                    self.workspace.locale.tf("status_staged_edit", &[("count", &c_s)]),
+                );
                 cx.notify();
             }
             Err(err) => {
@@ -303,11 +302,10 @@ impl DbmApp {
                 } else {
                     0
                 };
-                self.workspace.status_message = Some(if self.workspace.locale == Locale::ZhCn {
-                    format!("已加入暂存删除队列（当前共 {count} 条待提交修改）。")
-                } else {
-                    format!("Staged row delete ({count} pending change(s)).")
-                });
+                let c_s = count.to_string();
+                self.workspace.status_message = Some(
+                    self.workspace.locale.tf("status_staged_delete", &[("count", &c_s)]),
+                );
                 cx.notify();
             }
             Err(err) => {
@@ -322,11 +320,7 @@ impl DbmApp {
         if let Some(tab) = self.tab_by_id_mut(tab_id) {
             tab.staged_sql.clear();
         }
-        self.workspace.status_message = Some(if self.workspace.locale == Locale::ZhCn {
-            "已清空暂存的批量修改。".into()
-        } else {
-            "Discarded staged changes.".into()
-        });
+        self.workspace.status_message = Some(self.workspace.locale.t("status_discarded_staged"));
         cx.notify();
     }
 

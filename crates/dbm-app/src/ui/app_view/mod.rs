@@ -9,7 +9,7 @@ use dbm_core::{
 use gpui_kit::component::input::{EditorState, InputEvent, InputState, TabSize};
 use gpui_kit::component::resizable::{h_resizable, resizable_panel};
 use gpui_kit::component::table::TableState;
-use gpui_kit::component::{ActiveTheme as _, Theme, ThemeMode};
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -22,20 +22,26 @@ use crate::state::{PaginationState, QueryExecutionState, WorkspaceState};
 use crate::ui::connection_form::ConnectionFormState;
 use crate::ui::menu_bar::{
     BookmarkCurrentTab, ClearEditor, CloseTab, CopySql, DumpDatabaseSql, ExplainAnalyzeSql,
-    ExplainSql, ExportCsv, ExportJson, ExportSql, ExportSqlInserts, ExportXlsx, FormatSql,
-    ImportSql, ImportTableData, ManageBookmarks, NewConnection, NewQueryTab, OpenBookmark0,
-    OpenBookmark1, OpenBookmark2, OpenBookmark3, OpenBookmark4, OpenBookmark5, OpenBookmark6,
-    OpenBookmark7, OpenBookmark8, OpenBookmark9, OpenDataTransfer, OpenErDiagram, OpenHistory,
-    OpenProcesslist, OpenQuickSearch, OpenRedisExplorer, OpenSchemaDiff, OpenSettings,
-    OpenSnippets, RefreshConnection, RunCurrentSql, RunSql, RunSqlFile, StopQuery, ToggleComment,
-    ToggleFindReplace, ToggleLocale, ToggleResultPanel, ToggleSidebar, ToggleTheme, TopMenu,
-    UppercaseSql,
+    ExplainSql, ExportCsv, ExportJson, ExportLanguageTemplate, ExportSql, ExportSqlInserts,
+    ExportXlsx, FormatSql, ImportLanguagePack, ImportSql, ImportTableData, ManageBookmarks,
+    NewConnection, NewQueryTab, OpenBookmark0, OpenBookmark1, OpenBookmark2, OpenBookmark3,
+    OpenBookmark4, OpenBookmark5, OpenBookmark6, OpenBookmark7, OpenBookmark8, OpenBookmark9,
+    OpenDataTransfer, OpenErDiagram, OpenHistory, OpenProcesslist, OpenQuickSearch,
+    OpenRedisExplorer, OpenSchemaDiff, OpenSettings, OpenSnippets, RefreshConnection,
+    RunCurrentSql, RunSql, RunSqlFile, SelectLocale0, SelectLocale1, SelectLocale10,
+    SelectLocale11, SelectLocale12, SelectLocale13, SelectLocale14, SelectLocale15, SelectLocale2,
+    SelectLocale3, SelectLocale4, SelectLocale5, SelectLocale6, SelectLocale7, SelectLocale8,
+    SelectLocale9, StopQuery, ToggleComment, ToggleFindReplace, ToggleLocale, ToggleResultPanel,
+    ToggleSidebar, ToggleTheme, TopMenu, UppercaseSql,
 };
+use crate::ui::dump_modal::{DumpContentMode, DumpSqlModalState};
 use crate::ui::modals::{
     CellViewerModalState, DangerousSqlPrompt, SimplePromptKind, SimplePromptState,
+    SqlParamPromptState,
 };
 use crate::ui::result_table::QueryResultDelegate;
 use crate::ui::table_designer::{DesignerDropdownState, TableDesignerMode, TableDesignerState};
+use crate::ui::theme_presets::{apply_app_theme, load_background_image, solid_background};
 use crate::ui::tools_modals::{
     DataTransferState, ErDiagramState, ProcesslistState, RedisExplorerState, SchemaDiffState,
 };
@@ -198,6 +204,8 @@ pub struct DbmApp {
     pub(crate) app_logo: Arc<Image>,
     pub(crate) play_icon: Arc<Image>,
     pub(crate) engine_icons: EngineIcons,
+    pub(crate) bg_image: Option<Arc<Image>>,
+    pub(crate) picking_bg_image: bool,
     pub(crate) store: Option<ConnectionStore>,
     pub(crate) cache_store: Option<MetadataCacheStore>,
     pub(crate) history_store: Option<QueryHistoryStore>,
@@ -225,6 +233,7 @@ pub struct DbmApp {
     pub(crate) designer_dropdown: Option<DesignerDropdownState>,
     pub(crate) toolbar_dropdown: Option<ToolbarDropdown>,
     pub(crate) collapsed_schemas: HashSet<(String, String, String)>,
+    pub(crate) collapsed_conn_groups: HashSet<String>,
     pub(crate) find_replace_visible: bool,
     pub(crate) find_input: Entity<InputState>,
     pub(crate) replace_input: Entity<InputState>,
@@ -240,8 +249,10 @@ pub struct DbmApp {
     pub(crate) redis_explorer: RedisExplorerState,
     pub(crate) er_diagram: ErDiagramState,
     pub(crate) dangerous_sql_prompt: Option<DangerousSqlPrompt>,
+    pub(crate) sql_param_prompt: Option<SqlParamPromptState>,
     pub(crate) simple_prompt: Option<SimplePromptState>,
     pub(crate) cell_viewer_modal: Option<CellViewerModalState>,
+    pub(crate) dump_sql_modal: Option<DumpSqlModalState>,
     pub(crate) driver_pool: DriverPool,
     pub(crate) workspace: WorkspaceState,
     pub(crate) sidebar_search: Entity<InputState>,
@@ -267,9 +278,11 @@ impl DbmApp {
             .as_ref()
             .map(|s| s.load())
             .unwrap_or_default();
-        if settings.dark_mode {
-            Theme::change(ThemeMode::Dark, None, cx);
-        }
+        apply_app_theme(&settings, cx);
+        let bg_image = settings
+            .background_image
+            .as_deref()
+            .and_then(|p| load_background_image(p).ok());
 
         let bookmark_store = BookmarkStore::default_store().ok();
         let bookmarks = bookmark_store
@@ -302,11 +315,7 @@ impl DbmApp {
             .unwrap_or_else(SnippetStore::starter_snippets);
 
         let mut workspace = WorkspaceState::new(saved_connections);
-        workspace.locale = if settings.locale_en {
-            Locale::EnUs
-        } else {
-            Locale::ZhCn
-        };
+        workspace.locale = Locale::from_code(settings.resolved_locale_code());
         workspace.apply_metadata_cache(cached_metadata);
         let locale = workspace.locale;
 
@@ -352,11 +361,7 @@ impl DbmApp {
         });
         let quick_search_input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(if locale == Locale::ZhCn {
-                    "搜索表、库、连接、书签、代码片段或工具命令... (⌘K)"
-                } else {
-                    "Search tables, databases, connections, bookmarks, or commands... (⌘K)"
-                })
+                .placeholder(locale.t("quick_search_placeholder"))
                 .clean_on_escape()
         });
         let schema_diff = SchemaDiffState::new(window, cx);
@@ -557,8 +562,11 @@ impl DbmApp {
                         || this.designer_dropdown.take().is_some()
                         || this.toolbar_dropdown.take().is_some()
                         || this.dangerous_sql_prompt.take().is_some()
+                        || this.sql_param_prompt.take().is_some()
                         || this.simple_prompt.take().is_some()
                         || this.cell_viewer_modal.take().is_some()
+                        || (this.dump_sql_modal.as_ref().is_some_and(|m| !m.running)
+                            && this.dump_sql_modal.take().is_some())
                         || this.inline_add_row.take().is_some()
                     {
                         cx.notify();
@@ -636,6 +644,8 @@ impl DbmApp {
             app_logo,
             play_icon,
             engine_icons,
+            bg_image,
+            picking_bg_image: false,
             store,
             cache_store,
             history_store,
@@ -663,6 +673,7 @@ impl DbmApp {
             designer_dropdown: None,
             toolbar_dropdown: None,
             collapsed_schemas: HashSet::new(),
+            collapsed_conn_groups: HashSet::new(),
             find_replace_visible: false,
             find_input,
             replace_input,
@@ -678,8 +689,10 @@ impl DbmApp {
             redis_explorer,
             er_diagram: ErDiagramState::default(),
             dangerous_sql_prompt: None,
+            sql_param_prompt: None,
             simple_prompt: None,
             cell_viewer_modal: None,
+            dump_sql_modal: None,
             driver_pool: DriverPool::new(),
             workspace,
             sidebar_search,
@@ -723,13 +736,40 @@ impl Render for DbmApp {
             self.render_sql_workspace(cx).into_any_element()
         };
 
+        let bg_image_layer = self.bg_image.clone().map(|bg| {
+            let opacity = (self.settings.background_opacity.min(100) as f32) / 100.0;
+            let brightness = self.settings.background_brightness.clamp(20, 180);
+            let brightness_overlay: Option<Hsla> = if brightness < 100 {
+                Some(hsla(0., 0., 0., ((100 - brightness) as f32 / 100.0) * 0.85))
+            } else if brightness > 100 {
+                Some(hsla(0., 0., 1., ((brightness - 100) as f32 / 100.0) * 0.65))
+            } else {
+                None
+            };
+            div()
+                .absolute()
+                .inset_0()
+                .overflow_hidden()
+                .child(
+                    div()
+                        .size_full()
+                        .opacity(opacity)
+                        .child(img(bg).size_full().object_fit(ObjectFit::Cover)),
+                )
+                .when_some(brightness_overlay, |el, scrim| {
+                    el.child(div().absolute().inset_0().bg(scrim))
+                })
+        });
+
         let mut root = div()
             .relative()
             .size_full()
+            .bg(solid_background(cx))
             .flex()
             .flex_col()
             .overflow_hidden()
             .track_focus(&self.root_focus)
+            .children(bg_image_layer)
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| {
                 this.result_drag_mode = ResultDragMode::None;
             }))
@@ -809,6 +849,60 @@ impl Render for DbmApp {
             }))
             .on_action(cx.listener(|this, _: &ToggleLocale, _, cx| {
                 this.toggle_locale(cx);
+            }))
+            .on_action(cx.listener(|this, _: &ImportLanguagePack, window, cx| {
+                this.import_language_pack_file(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ExportLanguageTemplate, _, cx| {
+                this.export_language_template(cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectLocale0, _, cx| {
+                this.select_locale_by_index(0, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectLocale1, _, cx| {
+                this.select_locale_by_index(1, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectLocale2, _, cx| {
+                this.select_locale_by_index(2, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectLocale3, _, cx| {
+                this.select_locale_by_index(3, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectLocale4, _, cx| {
+                this.select_locale_by_index(4, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectLocale5, _, cx| {
+                this.select_locale_by_index(5, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectLocale6, _, cx| {
+                this.select_locale_by_index(6, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectLocale7, _, cx| {
+                this.select_locale_by_index(7, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectLocale8, _, cx| {
+                this.select_locale_by_index(8, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectLocale9, _, cx| {
+                this.select_locale_by_index(9, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectLocale10, _, cx| {
+                this.select_locale_by_index(10, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectLocale11, _, cx| {
+                this.select_locale_by_index(11, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectLocale12, _, cx| {
+                this.select_locale_by_index(12, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectLocale13, _, cx| {
+                this.select_locale_by_index(13, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectLocale14, _, cx| {
+                this.select_locale_by_index(14, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectLocale15, _, cx| {
+                this.select_locale_by_index(15, cx);
             }))
             .on_action(cx.listener(|this, _: &RunSql, window, cx| {
                 this.run_editor_sql(window, cx);
@@ -897,18 +991,22 @@ impl Render for DbmApp {
             .on_action(cx.listener(|this, _: &OpenRedisExplorer, _, cx| {
                 this.open_redis_explorer(None, cx);
             }))
-            .on_action(cx.listener(|this, _: &DumpDatabaseSql, _, cx| {
+            .on_action(cx.listener(|this, _: &DumpDatabaseSql, window, cx| {
                 if let (Some(cid), Some(db)) = (
                     this.workspace.active_connection_id.clone(),
                     this.workspace.active_database.clone(),
                 ) {
-                    this.dump_database_sql(cid, db, true, cx);
+                    this.open_dump_sql_modal(
+                        cid,
+                        db,
+                        None,
+                        DumpContentMode::StructureAndData,
+                        window,
+                        cx,
+                    );
                 } else {
-                    this.workspace.status_message = Some(if this.workspace.locale == Locale::ZhCn {
-                        "请先选择一个数据库再执行转储 SQL。".into()
-                    } else {
-                        "Select a database first to dump SQL.".into()
-                    });
+                    this.workspace.status_message =
+                        Some(this.workspace.locale.t("status_select_db_for_dump"));
                     cx.notify();
                 }
             }));
@@ -953,8 +1051,10 @@ impl Render for DbmApp {
             .when(self.er_diagram.visible, |root| {
                 root.child(self.render_er_diagram_modal(cx))
             })
+            .children(self.render_dump_sql_modal(cx))
             .children(self.render_cell_viewer_modal(cx))
             .children(self.render_simple_prompt_modal(cx))
+            .children(self.render_sql_param_modal(cx))
             .children(self.render_dangerous_sql_modal(cx));
 
         #[cfg(not(target_os = "macos"))]

@@ -14,6 +14,7 @@ pub struct ConnectionFormState {
     pub editing_id: Option<String>,
     pub kind: DatabaseKind,
     pub name_input: Entity<InputState>,
+    pub group_input: Entity<InputState>,
     pub host_input: Entity<InputState>,
     pub port_input: Entity<InputState>,
     pub user_input: Entity<InputState>,
@@ -38,6 +39,9 @@ impl ConnectionFormState {
             InputState::new(window, cx)
                 .placeholder(locale.default_conn_name())
                 .default_value(locale.default_conn_name())
+        });
+        let group_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(locale.t("placeholder_conn_group"))
         });
         let host_input = cx.new(|cx| {
             InputState::new(window, cx)
@@ -80,6 +84,7 @@ impl ConnectionFormState {
             editing_id: None,
             kind: DatabaseKind::MySql,
             name_input,
+            group_input,
             host_input,
             port_input,
             user_input,
@@ -146,6 +151,8 @@ impl ConnectionFormState {
             self.env_tag = cfg.env_tag.clone();
             self.name_input
                 .update(cx, |s, cx| s.set_value(cfg.name.clone(), window, cx));
+            self.group_input
+                .update(cx, |s, cx| s.set_value(cfg.group.clone(), window, cx));
             self.host_input
                 .update(cx, |s, cx| s.set_value(cfg.host.clone(), window, cx));
             self.port_input
@@ -179,6 +186,8 @@ impl ConnectionFormState {
             self.env_tag = None;
             self.name_input
                 .update(cx, |s, cx| s.set_value(locale.default_conn_name(), window, cx));
+            self.group_input
+                .update(cx, |s, cx| s.set_value("", window, cx));
             self.host_input
                 .update(cx, |s, cx| s.set_value("127.0.0.1", window, cx));
             self.port_input
@@ -260,7 +269,7 @@ impl ConnectionFormState {
                 let ssh_user = self.ssh_user_input.read(cx).value().trim().to_string();
                 let ssh_key = self.ssh_key_input.read(cx).value().trim().to_string();
                 if ssh_host.is_empty() {
-                    return Err("SSH 跳板机地址不能为空。".into());
+                    return Err(locale.t("err_ssh_host_empty"));
                 }
                 let ssh_port: u16 = ssh_port_raw
                     .parse()
@@ -275,6 +284,7 @@ impl ConnectionFormState {
 
         cfg.read_only = self.read_only;
         cfg.env_tag = self.env_tag.clone();
+        cfg.group = self.group_input.read(cx).value().trim().to_string();
         if let Some(id) = &self.editing_id {
             cfg.id = id.clone();
         }
@@ -288,6 +298,7 @@ impl DbmApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let locale = self.workspace.locale;
+        let is_rtl = locale.is_rtl();
         let selected_kind = self.connection_form.kind;
         let is_file = selected_kind.is_file_based();
         let is_redis = selected_kind == DatabaseKind::Redis;
@@ -393,18 +404,33 @@ impl DbmApp {
                             .text_base()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(cx.theme().foreground)
+                            .when(is_rtl, |el| el.text_right())
                             .child(title),
                     )
-                    .child(field_row(locale.field_engine(), engine_selector, cx))
-                    .child(field_row(
-                        locale.field_name(),
-                        Input::new(&self.connection_form.name_input).small(),
-                        cx,
-                    ))
+                    .child(field_row(locale.field_engine(), engine_selector, is_rtl, cx))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap_2()
+                            .child(div().flex_1().child(field_row(
+                                locale.field_name(),
+                                Input::new(&self.connection_form.name_input).small(),
+                                is_rtl,
+                                cx,
+                            )))
+                            .child(div().w(px(180.)).child(field_row(
+                                locale.t("field_conn_group"),
+                                Input::new(&self.connection_form.group_input).small(),
+                                is_rtl,
+                                cx,
+                            ))),
+                    )
                     .when(is_file, |el| {
                         el.child(field_row(
                             locale.field_file_path(),
                             Input::new(&self.connection_form.file_path_input).small(),
+                            is_rtl,
                             cx,
                         ))
                         .when(is_access, |inner| {
@@ -430,6 +456,7 @@ impl DbmApp {
                                     div().flex_1().child(field_row(
                                         locale.field_host(),
                                         Input::new(&self.connection_form.host_input).small(),
+                                        is_rtl,
                                         cx,
                                     )),
                                 )
@@ -437,6 +464,7 @@ impl DbmApp {
                                     div().w(px(110.)).child(field_row(
                                         locale.field_port(),
                                         Input::new(&self.connection_form.port_input).small(),
+                                        is_rtl,
                                         cx,
                                     )),
                                 ),
@@ -454,6 +482,7 @@ impl DbmApp {
                                             locale.field_username()
                                         },
                                         Input::new(&self.connection_form.user_input).small(),
+                                        is_rtl,
                                         cx,
                                     )),
                                 )
@@ -463,6 +492,7 @@ impl DbmApp {
                                         Input::new(&self.connection_form.password_input)
                                             .small()
                                             .mask_toggle(),
+                                        is_rtl,
                                         cx,
                                     )),
                                 ),
@@ -474,6 +504,7 @@ impl DbmApp {
                                 locale.field_database()
                             },
                             Input::new(&self.connection_form.database_input).small(),
+                            is_rtl,
                             cx,
                         ))
                         // TLS & SSH Tunnel toggles
@@ -575,12 +606,14 @@ impl DbmApp {
                                                 locale.field_ssh_host(),
                                                 Input::new(&self.connection_form.ssh_host_input)
                                                     .small(),
+                                                is_rtl,
                                                 cx,
                                             )))
                                             .child(div().w(px(90.)).child(field_row(
                                                 locale.field_ssh_port(),
                                                 Input::new(&self.connection_form.ssh_port_input)
                                                     .small(),
+                                                is_rtl,
                                                 cx,
                                             ))),
                                     )
@@ -593,12 +626,14 @@ impl DbmApp {
                                                 locale.field_ssh_user(),
                                                 Input::new(&self.connection_form.ssh_user_input)
                                                     .small(),
+                                                is_rtl,
                                                 cx,
                                             )))
                                             .child(div().flex_1().child(field_row(
                                                 locale.field_ssh_key(),
                                                 Input::new(&self.connection_form.ssh_key_input)
                                                     .small(),
+                                                is_rtl,
                                                 cx,
                                             ))),
                                     ),
@@ -655,9 +690,9 @@ impl DbmApp {
                                     .gap_1p5()
                                     .children([
                                         (None, locale.env_none(), cx.theme().muted_foreground),
-                                        (Some("dev"), "DEV", cx.theme().green),
-                                        (Some("staging"), "STAGING", cx.theme().yellow),
-                                        (Some("prod"), "PROD", cx.theme().red),
+                                        (Some("dev"), "DEV".to_string(), cx.theme().green),
+                                        (Some("staging"), "STAGING".to_string(), cx.theme().yellow),
+                                        (Some("prod"), "PROD".to_string(), cx.theme().red),
                                     ]
                                     .into_iter()
                                     .map(|(tag_val, label, color)| {
@@ -697,6 +732,7 @@ impl DbmApp {
                                             }))
                                             .child(label)
                                     })),
+                                is_rtl,
                                 cx,
                             )),
                     )
@@ -705,7 +741,8 @@ impl DbmApp {
                         div()
                             .pt_2()
                             .flex()
-                            .flex_row()
+                            .when(is_rtl, |el| el.flex_row_reverse())
+                            .when(!is_rtl, |el| el.flex_row())
                             .items_center()
                             .justify_between()
                             .child(
@@ -752,7 +789,12 @@ impl DbmApp {
     }
 }
 
-fn field_row(label: &'static str, input: impl IntoElement, cx: &App) -> impl IntoElement {
+fn field_row(
+    label: impl Into<SharedString>,
+    input: impl IntoElement,
+    is_rtl: bool,
+    cx: &App,
+) -> impl IntoElement {
     div()
         .flex()
         .flex_col()
@@ -762,7 +804,8 @@ fn field_row(label: &'static str, input: impl IntoElement, cx: &App) -> impl Int
                 .text_xs()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(cx.theme().muted_foreground)
-                .child(label),
+                .when(is_rtl, |el| el.text_right())
+                .child(label.into()),
         )
         .child(input)
 }

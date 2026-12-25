@@ -68,12 +68,8 @@ impl DbmApp {
                                     SimplePromptKind::CreateDatabase {
                                         conn_id: cid_db.clone(),
                                     },
-                                    locale.menu_create_db().to_string(),
-                                    if locale == Locale::ZhCn {
-                                        "新数据库名称".into()
-                                    } else {
-                                        "New database name".into()
-                                    },
+                                    locale.menu_create_db(),
+                                    locale.t("prompt_new_db_name"),
                                     String::new(),
                                     window,
                                     cx,
@@ -82,11 +78,7 @@ impl DbmApp {
                         ))
                         .child(ctx_menu_item(
                             "ctx-conn-processlist",
-                            if locale == Locale::ZhCn {
-                                "会话监控 (Processlist)"
-                            } else {
-                                "Session Monitor"
-                            },
+                            locale.t("ctx_session_monitor"),
                             false,
                             cx,
                             cx.listener(move |this, _, _, cx| {
@@ -98,11 +90,7 @@ impl DbmApp {
                     .when(is_redis, |el| {
                         el.child(ctx_menu_item(
                             "ctx-conn-redis-explorer",
-                            if locale == Locale::ZhCn {
-                                "Redis 键值浏览器"
-                            } else {
-                                "Redis Key Explorer"
-                            },
+                            locale.t("ctx_redis_explorer"),
                             false,
                             cx,
                             cx.listener(move |this, _, _, cx| {
@@ -213,11 +201,7 @@ impl DbmApp {
                         ))
                         .child(ctx_menu_item(
                             "ctx-db-er-diagram",
-                            if locale == Locale::ZhCn {
-                                "查看 ER 关系图"
-                            } else {
-                                "View ER Diagram"
-                            },
+                            locale.t("ctx_view_er_diagram"),
                             false,
                             cx,
                             cx.listener(move |this, _, _, cx| {
@@ -230,30 +214,36 @@ impl DbmApp {
                         ))
                         .child(ctx_menu_item(
                             "ctx-db-dump-struct",
-                            if locale == Locale::ZhCn {
-                                "转储 SQL（仅结构）"
-                            } else {
-                                "Dump SQL (Structure Only)"
-                            },
+                            locale.t("ctx_dump_sql_struct"),
                             false,
                             cx,
-                            cx.listener(move |this, _, _, cx| {
+                            cx.listener(move |this, _, window, cx| {
                                 this.sidebar_context_menu = None;
-                                this.dump_database_sql(cid_d1.clone(), db_d1.clone(), false, cx);
+                                this.open_dump_sql_modal(
+                                    cid_d1.clone(),
+                                    db_d1.clone(),
+                                    None,
+                                    DumpContentMode::StructureOnly,
+                                    window,
+                                    cx,
+                                );
                             }),
                         ))
                         .child(ctx_menu_item(
                             "ctx-db-dump-all",
-                            if locale == Locale::ZhCn {
-                                "转储 SQL（结构和数据）"
-                            } else {
-                                "Dump SQL (Structure + Data)"
-                            },
+                            locale.t("ctx_dump_sql_all"),
                             false,
                             cx,
-                            cx.listener(move |this, _, _, cx| {
+                            cx.listener(move |this, _, window, cx| {
                                 this.sidebar_context_menu = None;
-                                this.dump_database_sql(cid_d2.clone(), db_d2.clone(), true, cx);
+                                this.open_dump_sql_modal(
+                                    cid_d2.clone(),
+                                    db_d2.clone(),
+                                    None,
+                                    DumpContentMode::StructureAndData,
+                                    window,
+                                    cx,
+                                );
                             }),
                         ))
                     })
@@ -386,11 +376,7 @@ impl DbmApp {
                     .when(supports_ddl, |el| {
                         el.child(ctx_menu_item(
                             "ctx-menu-design-table",
-                            if locale == Locale::ZhCn {
-                                "设计表 (ALTER)"
-                            } else {
-                                "Design Table (ALTER)"
-                            },
+                            locale.t("ctx_design_table_alter"),
                             false,
                             cx,
                             cx.listener(move |this, _, window, cx| {
@@ -406,40 +392,34 @@ impl DbmApp {
                         ))
                         .child(ctx_menu_item(
                             "ctx-menu-dump-tbl-struct",
-                            if locale == Locale::ZhCn {
-                                "转储 SQL（仅结构）"
-                            } else {
-                                "Dump SQL (Structure Only)"
-                            },
+                            locale.t("ctx_dump_sql_struct"),
                             false,
                             cx,
-                            cx.listener(move |this, _, _, cx| {
+                            cx.listener(move |this, _, window, cx| {
                                 this.sidebar_context_menu = None;
-                                this.dump_table_sql(
+                                this.open_dump_sql_modal(
                                     cid_td1.clone(),
                                     db_td1.clone(),
-                                    tbl_td1.clone(),
-                                    false,
+                                    Some(tbl_td1.clone()),
+                                    DumpContentMode::StructureOnly,
+                                    window,
                                     cx,
                                 );
                             }),
                         ))
                         .child(ctx_menu_item(
                             "ctx-menu-dump-tbl-all",
-                            if locale == Locale::ZhCn {
-                                "转储 SQL（结构和数据）"
-                            } else {
-                                "Dump SQL (Structure + Data)"
-                            },
+                            locale.t("ctx_dump_sql_all"),
                             false,
                             cx,
-                            cx.listener(move |this, _, _, cx| {
+                            cx.listener(move |this, _, window, cx| {
                                 this.sidebar_context_menu = None;
-                                this.dump_table_sql(
+                                this.open_dump_sql_modal(
                                     cid_td2.clone(),
                                     db_td2.clone(),
-                                    tbl_td2.clone(),
-                                    true,
+                                    Some(tbl_td2.clone()),
+                                    DumpContentMode::StructureAndData,
+                                    window,
                                     cx,
                                 );
                             }),
@@ -487,12 +467,8 @@ impl DbmApp {
                                         database: db_ren.clone(),
                                         old_table: tbl_ren.clone(),
                                     },
-                                    locale.menu_rename_table().to_string(),
-                                    if locale == Locale::ZhCn {
-                                        "新表名".into()
-                                    } else {
-                                        "New table name".into()
-                                    },
+                                    locale.menu_rename_table(),
+                                    locale.t("prompt_new_table_name"),
                                     tbl_ren.clone(),
                                     window,
                                     cx,
@@ -513,12 +489,8 @@ impl DbmApp {
                                         source_table: tbl_dup1.clone(),
                                         with_data: false,
                                     },
-                                    locale.menu_duplicate_structure().to_string(),
-                                    if locale == Locale::ZhCn {
-                                        "目标表名".into()
-                                    } else {
-                                        "Target table name".into()
-                                    },
+                                    locale.menu_duplicate_structure(),
+                                    locale.t("prompt_target_table_name"),
                                     format!("{}_copy", tbl_dup1),
                                     window,
                                     cx,
@@ -539,12 +511,8 @@ impl DbmApp {
                                         source_table: tbl_dup2.clone(),
                                         with_data: true,
                                     },
-                                    locale.menu_duplicate_with_data().to_string(),
-                                    if locale == Locale::ZhCn {
-                                        "目标表名".into()
-                                    } else {
-                                        "Target table name".into()
-                                    },
+                                    locale.menu_duplicate_with_data(),
+                                    locale.t("prompt_target_table_name"),
                                     format!("{}_copy", tbl_dup2),
                                     window,
                                     cx,

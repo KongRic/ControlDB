@@ -7,7 +7,6 @@ impl DbmApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let locale = self.workspace.locale;
-        let is_zh = locale == Locale::ZhCn;
         let tab_id = self.active_tab_id;
         let Some(designer) = self.active_tab().and_then(|t| t.designer.as_ref()) else {
             return div().flex_1().into_any_element();
@@ -80,7 +79,7 @@ impl DbmApp {
                                 Button::new("td-save-btn")
                                     .small()
                                     .primary()
-                                    .label(if is_zh { "保存 (⌘S)" } else { "Save (⌘S)" })
+                                    .label(locale.t("td_btn_save"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.execute_active_designer_ddl(window, cx);
                                     })),
@@ -90,7 +89,7 @@ impl DbmApp {
                                     Button::new("td-add-field-btn")
                                         .small()
                                         .outline()
-                                        .label(if is_zh { "+ 添加字段" } else { "+ Add Field" })
+                                        .label(locale.t("td_btn_add_field"))
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             this.designer_add_field(tab_id, false, window, cx);
                                         })),
@@ -99,7 +98,7 @@ impl DbmApp {
                                     Button::new("td-insert-field-btn")
                                         .small()
                                         .ghost()
-                                        .label(if is_zh { "插入字段" } else { "Insert" })
+                                        .label(locale.t("td_btn_insert_field"))
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             this.designer_add_field(tab_id, true, window, cx);
                                         })),
@@ -108,7 +107,7 @@ impl DbmApp {
                                     Button::new("td-del-field-btn")
                                         .small()
                                         .ghost()
-                                        .label(if is_zh { "删除字段" } else { "Delete" })
+                                        .label(locale.t("td_btn_del_field"))
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             this.designer_delete_selected_field(tab_id, cx);
                                         })),
@@ -136,7 +135,7 @@ impl DbmApp {
                                         Button::new("td-toggle-pk-btn")
                                             .small()
                                             .outline()
-                                            .label(if is_zh { "主键" } else { "Primary Key" })
+                                            .label(locale.t("td_flag_pk"))
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 if let Some(tab) = this.tab_by_id_mut(tab_id)
                                                     && let Some(d) = tab.designer.as_mut()
@@ -158,7 +157,7 @@ impl DbmApp {
                                     Button::new("td-add-idx-btn")
                                         .small()
                                         .outline()
-                                        .label(if is_zh { "+ 添加索引" } else { "+ Add Index" })
+                                        .label(locale.t("td_btn_add_idx"))
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             this.designer_add_index(tab_id, window, cx);
                                         })),
@@ -169,7 +168,7 @@ impl DbmApp {
                                     Button::new("td-add-fk-btn")
                                         .small()
                                         .outline()
-                                        .label(if is_zh { "+ 添加外键" } else { "+ Add FK" })
+                                        .label(locale.t("td_btn_add_fk"))
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             this.designer_add_fk(tab_id, window, cx);
                                         })),
@@ -188,7 +187,7 @@ impl DbmApp {
                                     .text_xs()
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(cx.theme().muted_foreground)
-                                    .child(if is_zh { "表名:" } else { "Table:" }),
+                                    .child(locale.t("td_table_label")),
                             )
                             .child(div().w(px(200.)).child(Input::new(&table_name_input).small()))
                             .child(
@@ -217,7 +216,7 @@ impl DbmApp {
                     .gap_1()
                     .child(designer_subtab_pill(
                         "td-sub-fields",
-                        format!("{} ({col_count})", if is_zh { "字段" } else { "Fields" }),
+                        format!("{} ({col_count})", locale.t("td_subtab_fields")),
                         active_subtab == DesignerSubTab::Fields,
                         cx,
                         cx.listener(move |this, _, _, cx| {
@@ -233,7 +232,7 @@ impl DbmApp {
                     .when(is_create, |el| {
                         el.child(designer_subtab_pill(
                             "td-sub-indexes",
-                            format!("{} ({idx_count})", if is_zh { "索引" } else { "Indexes" }),
+                            format!("{} ({idx_count})", locale.t("td_subtab_indexes")),
                             active_subtab == DesignerSubTab::Indexes,
                             cx,
                             cx.listener(move |this, _, _, cx| {
@@ -249,10 +248,7 @@ impl DbmApp {
                         .when(supports_fk, |el| {
                             el.child(designer_subtab_pill(
                                 "td-sub-fks",
-                                format!(
-                                    "{} ({fk_count})",
-                                    if is_zh { "外键" } else { "Foreign Keys" }
-                                ),
+                                format!("{} ({fk_count})", locale.t("td_subtab_fks")),
                                 active_subtab == DesignerSubTab::ForeignKeys,
                                 cx,
                                 cx.listener(move |this, _, _, cx| {
@@ -269,7 +265,7 @@ impl DbmApp {
                         })
                         .child(designer_subtab_pill(
                             "td-sub-options",
-                            if is_zh { "选项" } else { "Options" }.to_string(),
+                            locale.t("td_subtab_options"),
                             active_subtab == DesignerSubTab::Options,
                             cx,
                             cx.listener(move |this, _, _, cx| {
@@ -285,7 +281,7 @@ impl DbmApp {
                     })
                     .child(designer_subtab_pill(
                         "td-sub-sql",
-                        if is_zh { "SQL 预览" } else { "SQL Preview" }.to_string(),
+                        locale.t("td_subtab_sql"),
                         active_subtab == DesignerSubTab::SqlPreview,
                         cx,
                         cx.listener(move |this, _, _, cx| {
@@ -338,11 +334,7 @@ impl DbmApp {
                                 Button::new("td-open-in-sql-btn")
                                     .xsmall()
                                     .ghost()
-                                    .label(if is_zh {
-                                        "在新查询中打开 SQL"
-                                    } else {
-                                        "Open SQL in Query Tab"
-                                    })
+                                    .label(locale.t("td_open_in_sql"))
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         let ddl = ddl_preview.clone();
                                         this.load_sql_into_new_query_tab(ddl, window, cx);
@@ -358,7 +350,7 @@ impl DbmApp {
         ddl_preview: String,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let is_zh = self.workspace.locale == Locale::ZhCn;
+        let locale = self.workspace.locale;
         let ddl_for_copy = ddl_preview.clone();
         div()
             .flex_1()
@@ -378,17 +370,13 @@ impl DbmApp {
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(cx.theme().muted_foreground)
-                            .child(if is_zh {
-                                "实时生成的 DDL 语句（点击「保存」将直接执行以下语句）"
-                            } else {
-                                "Live generated DDL (clicking Save executes the following statements)"
-                            }),
+                            .child(locale.t("td_sql_preview_hint")),
                     )
                     .child(
                         Button::new("td-copy-ddl-btn")
                             .xsmall()
                             .outline()
-                            .label(if is_zh { "复制 SQL" } else { "Copy SQL" })
+                            .label(locale.t("td_copy_sql"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(
                                     ddl_for_copy.clone(),

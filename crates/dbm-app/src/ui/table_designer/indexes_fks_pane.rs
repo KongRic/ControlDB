@@ -2,7 +2,7 @@ use super::*;
 
 impl DbmApp {
     pub(super) fn render_designer_indexes_pane(&mut self, tab_id: u64, cx: &mut Context<Self>) -> AnyElement {
-        let is_zh = self.workspace.locale == Locale::ZhCn;
+        let locale = self.workspace.locale;
         let Some(designer) = self.active_tab().and_then(|t| t.designer.as_ref()) else {
             return div().flex_1().into_any_element();
         };
@@ -57,19 +57,11 @@ impl DbmApp {
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(cx.theme().muted_foreground)
-                    .child(div().w(px(180.)).child(if is_zh { "索引名" } else { "Name" }))
-                    .child(div().w(px(220.)).child(if is_zh {
-                        "字段 (逗号分隔)"
-                    } else {
-                        "Columns"
-                    }))
-                    .child(div().w(px(110.)).child(if is_zh {
-                        "索引类型"
-                    } else {
-                        "Index Type"
-                    }))
-                    .child(div().w(px(95.)).child(if is_zh { "索引方法" } else { "Method" }))
-                    .child(div().flex_1().child(if is_zh { "注释" } else { "Comment" }))
+                    .child(div().w(px(180.)).child(locale.t("td_idx_name")))
+                    .child(div().w(px(220.)).child(locale.t("td_idx_cols")))
+                    .child(div().w(px(110.)).child(locale.t("td_idx_type")))
+                    .child(div().w(px(95.)).child(locale.t("td_idx_method")))
+                    .child(div().flex_1().child(locale.t("td_col_comment")))
                     .child(div().w(px(36.))),
             )
             .child(
@@ -86,11 +78,7 @@ impl DbmApp {
                                 .p_6()
                                 .text_sm()
                                 .text_color(cx.theme().muted_foreground)
-                                .child(if is_zh {
-                                    "暂无索引，点击顶部「+ 添加索引」创建普通索引、唯一索引或全文索引。"
-                                } else {
-                                    "No indexes yet. Click '+ Add Index' above to add one."
-                                }),
+                                .child(locale.t("td_idx_empty")),
                         )
                     })
                     .children(rows.into_iter().map(
@@ -204,11 +192,7 @@ impl DbmApp {
                             div()
                                 .text_xs()
                                 .text_color(cx.theme().muted_foreground)
-                                .child(if is_zh {
-                                    "点击字段快速添加到当前索引:"
-                                } else {
-                                    "Click a field to append to selected index:"
-                                }),
+                                .child(locale.t("td_idx_quick_add")),
                         )
                         .children(col_names.into_iter().enumerate().map(|(ci, cname)| {
                             let inp = target_input.clone();
@@ -258,7 +242,7 @@ impl DbmApp {
     }
 
     pub(super) fn render_designer_fks_pane(&mut self, tab_id: u64, cx: &mut Context<Self>) -> AnyElement {
-        let is_zh = self.workspace.locale == Locale::ZhCn;
+        let locale = self.workspace.locale;
         let Some(designer) = self.active_tab().and_then(|t| t.designer.as_ref()) else {
             return div().flex_1().into_any_element();
         };
@@ -303,29 +287,13 @@ impl DbmApp {
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(cx.theme().muted_foreground)
-                    .child(div().w(px(130.)).child(if is_zh { "外键名" } else { "Name" }))
-                    .child(div().w(px(110.)).child(if is_zh { "本表字段" } else { "Field" }))
-                    .child(div().w(px(110.)).child(if is_zh { "参考库" } else { "Ref DB" }))
-                    .child(div().w(px(120.)).child(if is_zh {
-                        "参考表"
-                    } else {
-                        "Ref Table"
-                    }))
-                    .child(div().w(px(110.)).child(if is_zh {
-                        "参考字段"
-                    } else {
-                        "Ref Field"
-                    }))
-                    .child(div().w(px(108.)).child(if is_zh {
-                        "删除时"
-                    } else {
-                        "On Delete"
-                    }))
-                    .child(div().w(px(108.)).child(if is_zh {
-                        "更新时"
-                    } else {
-                        "On Update"
-                    }))
+                    .child(div().w(px(130.)).child(locale.t("td_fk_name")))
+                    .child(div().w(px(110.)).child(locale.t("td_fk_field")))
+                    .child(div().w(px(110.)).child(locale.t("td_fk_ref_db")))
+                    .child(div().w(px(120.)).child(locale.t("td_fk_ref_table")))
+                    .child(div().w(px(110.)).child(locale.t("td_fk_ref_field")))
+                    .child(div().w(px(108.)).child(locale.t("td_fk_on_delete")))
+                    .child(div().w(px(108.)).child(locale.t("td_fk_on_update")))
                     .child(div().w(px(32.))),
             )
             .child(
@@ -342,11 +310,7 @@ impl DbmApp {
                                 .p_6()
                                 .text_sm()
                                 .text_color(cx.theme().muted_foreground)
-                                .child(if is_zh {
-                                    "暂无外键约束，点击顶部「+ 添加外键」进行配置。"
-                                } else {
-                                    "No foreign keys yet. Click '+ Add FK' above to add one."
-                                }),
+                                .child(locale.t("td_fk_empty")),
                         )
                     })
                     .children(rows.into_iter().map(

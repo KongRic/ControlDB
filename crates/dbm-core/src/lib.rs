@@ -4,6 +4,7 @@ pub mod export;
 pub mod formatter;
 pub mod model;
 pub mod pagination;
+pub mod params;
 pub mod safety;
 pub mod storage;
 pub mod tools;
@@ -20,17 +21,23 @@ pub use model::{
     TableDesignSpec, TableForeignKeyDef, TableIndexDef, TableOptionsDef,
 };
 pub use pagination::{DEFAULT_PAGE_SIZE, PreparedQuery, prepare_paginated_sql};
+pub use params::{
+    ExplainInsight, ExplainWarningKind, analyze_explain_result, extract_sql_params,
+    parse_sql_error_line, substitute_sql_params,
+};
 pub use safety::{SqlRisk, analyze_sql_risk};
 pub use storage::{
     AppSettings, Bookmark, BookmarkKind, BookmarkStore, ConnectionStore, MetadataCache,
-    MetadataCacheStore, PersistedTab, QueryHistoryEntry, QueryHistoryStore, SessionStore,
-    SettingsStore, SnippetStore, SqlSnippet, WorkspaceSession, delete_keychain_password,
-    export_query_result_csv, export_sql_file,
+    MetadataCacheStore, PersistedTab, QueryHistoryEntry, QueryHistoryStore, SecretStore,
+    SessionStore, SettingsStore, SnippetStore, SqlSnippet, WorkspaceSession, default_secret_store,
+    delete_keychain_password, export_connections_sanitized_json, export_query_result_csv,
+    export_sql_file, parse_imported_connections_json,
 };
 pub use tools::{
-    ColumnStats, ErRelation, RedisKeyGroup, build_table_dump_sql, compute_column_stats,
-    diff_table_specs_ddl, foreign_keys_sql, group_redis_keys, infer_er_relations, kill_session_sql,
-    list_routines_sql, list_triggers_sql, list_views_sql, parse_column_type_parts,
-    parse_foreign_keys_result, parse_table_columns_result, parse_table_indexes_result,
-    processlist_sql, table_columns_detail_sql, table_indexes_sql,
+    ColumnStats, ErRelation, RedisKeyGroup, TableDumpOptions, build_table_dump_sql,
+    build_table_dump_sql_with_options, compute_column_stats, diff_table_specs_ddl,
+    foreign_keys_sql, group_redis_keys, infer_er_relations, kill_session_sql, list_routines_sql,
+    list_triggers_sql, list_views_sql, parse_column_type_parts, parse_foreign_keys_result,
+    parse_table_columns_result, parse_table_indexes_result, processlist_sql,
+    table_columns_detail_sql, table_indexes_sql,
 };

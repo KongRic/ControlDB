@@ -2,7 +2,7 @@ use super::*;
 
 impl DbmApp {
     pub(super) fn render_designer_options_pane(&mut self, tab_id: u64, cx: &mut Context<Self>) -> AnyElement {
-        let is_zh = self.workspace.locale == Locale::ZhCn;
+        let locale = self.workspace.locale;
         let Some(designer) = self.active_tab().and_then(|t| t.designer.as_ref()) else {
             return div().flex_1().into_any_element();
         };
@@ -27,11 +27,11 @@ impl DbmApp {
         let doris_rep_in = o.doris_repl_input.clone();
         let pg_unlogged = o.pg_unlogged;
 
-        let default_lbl = if is_zh { "(默认)" } else { "(Default)" };
+        let default_lbl = locale.t("td_default_opt");
         let engine_opts = plain_options(MYSQL_ENGINES, None);
-        let charset_opts = plain_options(MYSQL_CHARSETS, Some(default_lbl));
+        let charset_opts = plain_options(MYSQL_CHARSETS, Some(&default_lbl));
         let collation_opts =
-            plain_options(mysql_collations_for_charset(&charset), Some(default_lbl));
+            plain_options(mysql_collations_for_charset(&charset), Some(&default_lbl));
         let holo_ori_opts = plain_options(HOLO_ORIENTATIONS, None);
         let doris_mdl_opts = plain_options(DORIS_KEY_MODELS, None);
 
@@ -52,7 +52,7 @@ impl DbmApp {
             .gap_3()
             // Universal Table Comment
             .child(option_row(
-                if is_zh { "表注释 (COMMENT)" } else { "Table Comment" },
+                locale.t("td_opt_comment"),
                 div()
                     .w(px(420.))
                     .child(Input::new(&comment_in).small())
@@ -62,7 +62,7 @@ impl DbmApp {
             // MySQL Options (Dropdown Selectors)
             .when(kind == DatabaseKind::MySql, |el| {
                 el.child(option_row(
-                    if is_zh { "存储引擎 (ENGINE)" } else { "Storage Engine" },
+                    locale.t("td_opt_engine"),
                     designer_select_box(
                         SharedString::from("td-opt-engine-sel"),
                         px(240.),
@@ -85,16 +85,12 @@ impl DbmApp {
                     cx,
                 ))
                 .child(option_row(
-                    if is_zh {
-                        "默认字符集 (CHARSET)"
-                    } else {
-                        "Default Charset"
-                    },
+                    locale.t("td_opt_charset"),
                     designer_select_box(
                         SharedString::from("td-opt-charset-sel"),
                         px(240.),
                         charset,
-                        default_lbl,
+                        &default_lbl,
                         cx,
                         cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                             this.open_designer_dropdown(
@@ -112,12 +108,12 @@ impl DbmApp {
                     cx,
                 ))
                 .child(option_row(
-                    if is_zh { "排序规则 (COLLATE)" } else { "Collation" },
+                    locale.t("td_opt_collation"),
                     designer_select_box(
                         SharedString::from("td-opt-collation-sel"),
                         px(260.),
                         collation,
-                        default_lbl,
+                        &default_lbl,
                         cx,
                         cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                             this.open_designer_dropdown(
@@ -135,7 +131,7 @@ impl DbmApp {
                     cx,
                 ))
                 .child(option_row(
-                    if is_zh { "自动递增起始值" } else { "AUTO_INCREMENT" },
+                    locale.t("td_opt_auto_inc"),
                     div()
                         .w(px(160.))
                         .child(Input::new(&auto_inc_in).small())
@@ -146,7 +142,7 @@ impl DbmApp {
             // Hologres Options
             .when(kind == DatabaseKind::Hologres, |el| {
                 el.child(option_row(
-                    "存储格式 (orientation)",
+                    locale.t("td_opt_holo_orientation"),
                     designer_select_box(
                         SharedString::from("td-holo-ori-sel"),
                         px(220.),
@@ -212,7 +208,7 @@ impl DbmApp {
             // Doris Options
             .when(kind == DatabaseKind::Doris, |el| {
                 el.child(option_row(
-                    if is_zh { "数据模型 (KEY MODEL)" } else { "Key Model" },
+                    locale.t("td_opt_doris_model"),
                     designer_select_box(
                         SharedString::from("td-doris-mdl-sel"),
                         px(220.),
@@ -235,7 +231,7 @@ impl DbmApp {
                     cx,
                 ))
                 .child(option_row(
-                    if is_zh { "Key 列 (逗号分隔)" } else { "Key Columns" },
+                    locale.t("td_opt_doris_keys"),
                     div()
                         .w(px(360.))
                         .child(Input::new(&doris_key_in).small())
@@ -273,11 +269,7 @@ impl DbmApp {
                     "UNLOGGED TABLE",
                     flag_toggle_pill(
                         "td-pg-unlogged",
-                        if is_zh {
-                            "启用 UNLOGGED（不写 WAL）"
-                        } else {
-                            "Enable UNLOGGED"
-                        },
+                        locale.t("td_opt_pg_unlogged"),
                         pg_unlogged,
                         cx,
                         cx.listener(move |this, _, _, cx| {

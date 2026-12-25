@@ -1,8 +1,10 @@
+use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use dbm_core::{
-    DatabaseKind, DbmError, TableDesignSpec, TableOptionsDef,
-    build_batch_insert_statements, build_table_dump_sql, diff_table_specs_ddl, export_sql_file,
+    DatabaseKind, DbmError, TableDesignSpec, TableDumpOptions, TableOptionsDef,
+    build_batch_insert_statements, build_table_dump_sql_with_options, diff_table_specs_ddl,
     foreign_keys_sql, infer_er_relations, kill_session_sql, list_routines_sql, list_triggers_sql,
     list_views_sql, parse_foreign_keys_result, parse_table_columns_result,
     parse_table_indexes_result, processlist_sql, split_sql_statements, table_columns_detail_sql,
@@ -11,10 +13,11 @@ use dbm_core::{
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
 
-use crate::i18n::Locale;
 use crate::runtime::spawn_tokio;
+use crate::services::file_dialog;
 use crate::state::QueryExecutionState;
 use crate::ui::app_view::{DbmApp, InlineAddRowState, TabKind};
+use crate::ui::dump_modal::{DumpContentMode, DumpOutputMode, DumpSqlModalState};
 use crate::ui::modals::{SimplePromptKind, SimplePromptState};
 use crate::ui::table_designer::{
     DesignerColumnRow, DesignerIndexRow, DesignerOptionsState, DesignerSubTab, TableDesignerMode,
@@ -34,16 +37,12 @@ impl DbmApp {
         let Some(cfg) = self.workspace.connection_by_id(&conn_id).cloned() else {
             return;
         };
-        let is_zh = self.workspace.locale == crate::i18n::Locale::ZhCn;
+        let locale = self.workspace.locale;
         let (mode, table_default, tab_title, columns) = match existing_table {
             None => (
                 TableDesignerMode::CreateTable,
                 "new_table".to_string(),
-                if is_zh {
-                    format!("新建表 · {database}")
-                } else {
-                    format!("New Table · {database}")
-                },
+                locale.tf("td_tab_new_table", &[("db", database.as_str())]),
                 vec![
                     DesignerColumnRow::new(
                         "id",
@@ -93,11 +92,7 @@ impl DbmApp {
             Some(tbl) => (
                 TableDesignerMode::AddColumn,
                 tbl.clone(),
-                if is_zh {
-                    format!("新增列 · {tbl}")
-                } else {
-                    format!("Add Column · {tbl}")
-                },
+                locale.tf("td_tab_add_col", &[("table", tbl.as_str())]),
                 vec![DesignerColumnRow::new(
                     "new_column",
                     "VARCHAR",
@@ -462,12 +457,8 @@ impl DbmApp {
             return;
         };
         let idx_sql = table_indexes_sql(cfg.kind, &database, &table);
-        let is_zh = self.workspace.locale == Locale::ZhCn;
-        let tab_title = if is_zh {
-            format!("设计表 · {table}")
-        } else {
-            format!("Design · {table}")
-        };
+        let locale = self.workspace.locale;
+        let tab_title = locale.tf("td_tab_design_table", &[("table", table.as_str())]);
         let table_name_input = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("table_name")
@@ -503,11 +494,7 @@ impl DbmApp {
         );
         if let Some(tab) = self.tab_by_id_mut(tab_id) {
             tab.designer = Some(designer_state);
-            tab.status_message = Some(if is_zh {
-                format!("正在加载表 `{table}` 的字段与索引结构...")
-            } else {
-                format!("Loading structure for `{table}`...")
-            });
+            tab.status_message = Some(locale.tf("td_status_loading", &[("table", table.as_str())]));
         }
         self.workspace.active_connection_id = Some(conn_id);
         self.workspace.active_database = Some(database.clone());
@@ -560,23 +547,21 @@ impl DbmApp {
                             foreign_keys: Vec::new(),
                             options: orig_opts,
                         };
-                        let is_zh = this.workspace.locale == Locale::ZhCn;
+                        let locale = this.workspace.locale;
                         if let Some(tab) = this.tab_by_id_mut(tab_id) {
                             if let Some(d) = tab.designer.as_mut() {
                                 d.columns = col_rows;
                                 d.indexes = idx_rows;
                                 d.original_spec = Some(orig_spec);
                             }
-                            tab.status_message = Some(if is_zh {
-                                format!("已加载 `{tbl_task}`，修改后按 ⌘S 执行增量 ALTER TABLE。")
-                            } else {
-                                format!("Loaded `{tbl_task}`. Press ⌘S to apply ALTER TABLE.")
-                            });
+                            tab.status_message = Some(locale.tf("td_status_loaded", &[("table", tbl_task.as_str())]));
                         }
                     }
                     Err(err) => {
+                        let err_s = err.to_string();
+                        let msg = this.workspace.locale.tf("td_status_load_failed", &[("err", err_s.as_str())]);
                         if let Some(tab) = this.tab_by_id_mut(tab_id) {
-                            tab.status_message = Some(format!("加载表结构失败：{err}"));
+                            tab.status_message = Some(msg);
                         }
                     }
                 }
@@ -822,11 +807,7 @@ impl DbmApp {
             }
         }
         if cols_sql.is_empty() {
-            self.workspace.status_message = Some(if self.workspace.locale == Locale::ZhCn {
-                "请至少填写一个字段值再插入。".into()
-            } else {
-                "Enter at least one column value to insert.".into()
-            });
+            self.workspace.status_message = Some(self.workspace.locale.t("err_inline_insert_empty"));
             cx.notify();
             return;
         }
@@ -840,149 +821,440 @@ impl DbmApp {
     }
 
     // =========================================================================
-    // Feature 4: One-Click Dump SQL (Structure Only / Structure + Data)
+    // Feature 4: Interactive Dump SQL Modal (Path / Tables / Single vs Per-Table)
     // =========================================================================
 
-    pub(crate) fn dump_table_sql(
+    pub(crate) fn open_dump_sql_modal(
         &mut self,
         conn_id: String,
         database: String,
-        table: String,
-        include_data: bool,
+        initial_table: Option<String>,
+        content_mode: DumpContentMode,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(cfg) = self.workspace.connection_by_id(&conn_id).cloned() else {
             return;
         };
-        let is_zh = self.workspace.locale == Locale::ZhCn;
-        self.workspace.status_message = Some(if is_zh {
-            format!("正在转储表 `{table}` SQL...")
+        let locale = self.workspace.locale;
+        let cached_tables = self
+            .workspace
+            .tables_by_db
+            .get(&(conn_id.clone(), database.clone()))
+            .cloned()
+            .unwrap_or_default();
+        let need_fetch = cached_tables.is_empty();
+
+        let mut tables = cached_tables;
+        let mut selected_tables: HashSet<String> = HashSet::new();
+        if let Some(ref tbl) = initial_table {
+            if !tables.contains(tbl) {
+                tables.push(tbl.clone());
+            }
+            selected_tables.insert(tbl.clone());
         } else {
-            format!("Dumping SQL for `{table}`...")
+            for t in &tables {
+                selected_tables.insert(t.clone());
+            }
+        }
+
+        let default_stem = match &initial_table {
+            Some(tbl) => format!("{}_{}", sanitize_filename(&database), sanitize_filename(tbl)),
+            None => sanitize_filename(&database),
+        };
+        let default_path = file_dialog::default_downloads_dir()
+            .join(format!("{default_stem}.sql"))
+            .to_string_lossy()
+            .to_string();
+
+        let filter_ph = locale.t("dump_modal_filter_ph");
+        let row_limit_ph = locale.t("dump_modal_row_limit_ph");
+        let table_filter_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(filter_ph)
+                .clean_on_escape()
+        });
+        let output_path_input = cx.new(|cx| {
+            InputState::new(window, cx).default_value(default_path)
+        });
+        let row_limit_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(row_limit_ph)
+                .default_value("0".to_string())
+        });
+
+        self.dump_sql_modal = Some(DumpSqlModalState {
+            conn_id: conn_id.clone(),
+            conn_name: cfg.name.clone(),
+            database: database.clone(),
+            kind: cfg.kind,
+            content_mode,
+            output_mode: DumpOutputMode::SingleFile,
+            include_drop_table: true,
+            tables,
+            selected_tables,
+            loading_tables: need_fetch,
+            table_filter_input,
+            output_path_input,
+            row_limit_input,
+            picking_path: false,
+            running: false,
+            progress_text: None,
+            error: None,
         });
         cx.notify();
 
-        let driver = self.driver_pool.get_or_connect(&cfg);
-        let kind = cfg.kind;
-        let db_task = database.clone();
-        let tbl_task = table.clone();
-        cx.spawn(async move |this, cx| {
-            let outcome = spawn_tokio(async move {
-                let ddl = fetch_single_table_ddl(&driver, kind, &db_task, &tbl_task).await;
-                let data_res = if include_data {
-                    let q = format!(
-                        "SELECT * FROM {} LIMIT 50000;",
-                        kind.qualified_table(&db_task, &tbl_task)
-                    );
-                    driver.execute_query(Some(db_task.as_str()), &q).await.ok()
+        if need_fetch {
+            let driver = self.driver_pool.get_or_connect(&cfg);
+            let db_task = database.clone();
+            let conn_id_task = conn_id.clone();
+            let initial_tbl_task = initial_table;
+            cx.spawn(async move |this, cx| {
+                let outcome = spawn_tokio(async move { driver.list_tables(&db_task).await }).await;
+                let _ = this.update(cx, |this, cx| {
+                    match outcome {
+                        Ok(fetched) => {
+                            this.workspace
+                                .tables_by_db
+                                .insert((conn_id_task.clone(), database.clone()), fetched.clone());
+                            if let Some(m) = this.dump_sql_modal.as_mut()
+                                && m.conn_id == conn_id_task
+                                && m.database == database
+                            {
+                                m.loading_tables = false;
+                                m.tables = fetched.clone();
+                                if let Some(ref tbl) = initial_tbl_task {
+                                    m.selected_tables.clear();
+                                    m.selected_tables.insert(tbl.clone());
+                                } else {
+                                    m.selected_tables = fetched.into_iter().collect();
+                                }
+                            }
+                        }
+                        Err(err) => {
+                            if let Some(m) = this.dump_sql_modal.as_mut() {
+                                m.loading_tables = false;
+                                m.error = Some(err.to_string());
+                            }
+                        }
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+    }
+
+    pub(crate) fn switch_dump_output_mode(
+        &mut self,
+        mode: DumpOutputMode,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((cur_mode, path_input, db)) = self
+            .dump_sql_modal
+            .as_ref()
+            .map(|m| (m.output_mode, m.output_path_input.clone(), m.database.clone()))
+        else {
+            return;
+        };
+        if cur_mode == mode {
+            return;
+        }
+        let cur_path = path_input.read(cx).value().trim().to_string();
+        let next_path = match mode {
+            DumpOutputMode::OneFilePerTable => {
+                if let Some(stripped) = cur_path.strip_suffix(".sql") {
+                    stripped.to_string()
+                } else if cur_path.is_empty() {
+                    file_dialog::default_downloads_dir()
+                        .join(sanitize_filename(&db))
+                        .to_string_lossy()
+                        .to_string()
                 } else {
-                    None
-                };
-                let mut sql = format!(
-                    "-- ControlDB SQL Dump\n-- Database: {db_task}\n-- Table: {tbl_task}\n\n"
-                );
-                sql.push_str(&build_table_dump_sql(
-                    kind,
-                    &db_task,
-                    &tbl_task,
-                    ddl.as_deref(),
-                    data_res.as_ref(),
-                ));
-                let prefix = format!("dump_{db_task}_{tbl_task}");
-                export_sql_file(&prefix, &sql)
+                    cur_path
+                }
+            }
+            DumpOutputMode::SingleFile => {
+                if cur_path.is_empty() {
+                    file_dialog::default_downloads_dir()
+                        .join(format!("{}.sql", sanitize_filename(&db)))
+                        .to_string_lossy()
+                        .to_string()
+                } else if cur_path.ends_with(".sql") {
+                    cur_path
+                } else {
+                    format!("{}.sql", cur_path.trim_end_matches(['/', '\\']))
+                }
+            }
+        };
+        if let Some(m) = self.dump_sql_modal.as_mut() {
+            m.output_mode = mode;
+        }
+        path_input.update(cx, |inp, cx| inp.set_value(next_path, window, cx));
+        cx.notify();
+    }
+
+    pub(crate) fn browse_dump_output_path(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((mode, path_input, db, already_picking)) = self
+            .dump_sql_modal
+            .as_ref()
+            .map(|m| (
+                m.output_mode,
+                m.output_path_input.clone(),
+                m.database.clone(),
+                m.picking_path,
+            ))
+        else {
+            return;
+        };
+        if already_picking {
+            return;
+        }
+        if let Some(m) = self.dump_sql_modal.as_mut() {
+            m.picking_path = true;
+        }
+        cx.notify();
+
+        let locale = self.workspace.locale;
+        let cur_val = path_input.read(cx).value().trim().to_string();
+        let default_name = PathBuf::from(&cur_val)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .unwrap_or_else(|| format!("{}.sql", sanitize_filename(&db)));
+        let prompt = match mode {
+            DumpOutputMode::SingleFile => locale.t("dump_modal_pick_file_prompt"),
+            DumpOutputMode::OneFilePerTable => locale.t("dump_modal_pick_folder_prompt"),
+        };
+
+        cx.spawn_in(window, async move |this, cx| {
+            let chosen = spawn_tokio(async move {
+                match mode {
+                    DumpOutputMode::SingleFile => file_dialog::pick_save_file(&prompt, &default_name).await,
+                    DumpOutputMode::OneFilePerTable => file_dialog::pick_folder(&prompt).await,
+                }
             })
             .await;
 
-            let _ = this.update(cx, |this, cx| {
-                let msg = match outcome {
-                    Ok(path) => {
-                        let name = path
-                            .file_name()
-                            .and_then(|n| n.to_str())
-                            .unwrap_or("dump.sql");
-                        if this.workspace.locale == Locale::ZhCn {
-                            format!("已转储 SQL 到下载目录：{name}")
-                        } else {
-                            format!("SQL dump saved to Downloads: {name}")
+            let _ = this.update_in(cx, |this, window, cx| {
+                if let Some(m) = this.dump_sql_modal.as_mut() {
+                    m.picking_path = false;
+                    if let Some(mut path) = chosen {
+                        if mode == DumpOutputMode::SingleFile && path.extension().is_none() {
+                            path.set_extension("sql");
                         }
+                        let path_str = path.to_string_lossy().to_string();
+                        m.output_path_input
+                            .update(cx, |inp, cx| inp.set_value(path_str, window, cx));
                     }
-                    Err(err) => format!("转储失败：{err}"),
-                };
-                this.workspace.status_message = Some(msg);
+                }
                 cx.notify();
             });
         })
         .detach();
     }
 
-    pub(crate) fn dump_database_sql(
-        &mut self,
-        conn_id: String,
-        database: String,
-        include_data: bool,
-        cx: &mut Context<Self>,
-    ) {
+    pub(crate) fn execute_dump_sql_modal(&mut self, cx: &mut Context<Self>) {
+        let Some((conn_id, database, kind, content_mode, output_mode, include_drop, selected_tables, path_str, row_limit_str)) = self
+            .dump_sql_modal
+            .as_ref()
+            .map(|m| {
+                let mut ordered: Vec<String> = m
+                    .tables
+                    .iter()
+                    .filter(|t| m.selected_tables.contains(*t))
+                    .cloned()
+                    .collect();
+                if ordered.is_empty() {
+                    ordered = m.selected_tables.iter().cloned().collect();
+                    ordered.sort();
+                }
+                (
+                    m.conn_id.clone(),
+                    m.database.clone(),
+                    m.kind,
+                    m.content_mode,
+                    m.output_mode,
+                    m.include_drop_table,
+                    ordered,
+                    m.output_path_input.read(cx).value().trim().to_string(),
+                    m.row_limit_input.read(cx).value().trim().to_string(),
+                )
+            })
+        else {
+            return;
+        };
+
+        let locale = self.workspace.locale;
+        if selected_tables.is_empty() {
+            if let Some(m) = self.dump_sql_modal.as_mut() {
+                m.error = Some(locale.t("dump_modal_err_no_tables"));
+            }
+            cx.notify();
+            return;
+        }
+        if path_str.is_empty() {
+            if let Some(m) = self.dump_sql_modal.as_mut() {
+                m.error = Some(locale.t("dump_modal_err_no_path"));
+            }
+            cx.notify();
+            return;
+        }
         let Some(cfg) = self.workspace.connection_by_id(&conn_id).cloned() else {
             return;
         };
-        let is_zh = self.workspace.locale == Locale::ZhCn;
-        self.workspace.status_message = Some(if is_zh {
-            format!("正在转储数据库 `{database}` SQL...")
-        } else {
-            format!("Dumping database `{database}` SQL...")
-        });
+
+        let row_limit: Option<usize> = row_limit_str
+            .parse::<usize>()
+            .ok()
+            .filter(|&n| n > 0);
+        let dump_opts = TableDumpOptions {
+            include_structure: content_mode.include_structure(),
+            include_data: content_mode.include_data(),
+            include_drop_table: include_drop && content_mode.include_structure(),
+            batch_size: 200,
+        };
+
+        let total_count = selected_tables.len();
+        let total_s = total_count.to_string();
+        if let Some(m) = self.dump_sql_modal.as_mut() {
+            m.running = true;
+            m.error = None;
+            m.progress_text = Some(locale.tf(
+                "dump_modal_progress",
+                &[("count", total_s.as_str()), ("db", database.as_str())],
+            ));
+        }
+        self.workspace.status_message = Some(locale.tf("dump_db_start", &[("db", database.as_str())]));
         cx.notify();
 
         let driver = self.driver_pool.get_or_connect(&cfg);
-        let kind = cfg.kind;
         let db_task = database.clone();
+        let mut dest_path = PathBuf::from(&path_str);
+        if output_mode == DumpOutputMode::SingleFile && dest_path.extension().is_none() {
+            dest_path.set_extension("sql");
+        }
+        let dest_for_task = dest_path.clone();
+
         cx.spawn(async move |this, cx| {
             let outcome = spawn_tokio(async move {
-                let tables = driver.list_tables(&db_task).await?;
-                let mut sql = format!(
-                    "-- ControlDB Database SQL Dump\n-- Database: {db_task} ({} tables)\n\n",
-                    tables.len()
-                );
-                for tbl in tables.iter().take(200) {
-                    let ddl = fetch_single_table_ddl(&driver, kind, &db_task, tbl).await;
-                    let data_res = if include_data {
-                        let q = format!(
-                            "SELECT * FROM {} LIMIT 10000;",
-                            kind.qualified_table(&db_task, tbl)
+                match output_mode {
+                    DumpOutputMode::SingleFile => {
+                        if let Some(parent) = dest_for_task.parent()
+                            && !parent.as_os_str().is_empty()
+                        {
+                            std::fs::create_dir_all(parent).map_err(|e| {
+                                DbmError::Storage(format!("Failed to create directory: {e}"))
+                            })?;
+                        }
+                        let mut sql = format!(
+                            "-- ControlDB SQL Dump\n-- Database: {db_task} ({} tables)\n\n",
+                            selected_tables.len()
                         );
-                        driver.execute_query(Some(db_task.as_str()), &q).await.ok()
-                    } else {
-                        None
-                    };
-                    sql.push_str(&build_table_dump_sql(
-                        kind,
-                        &db_task,
-                        tbl,
-                        ddl.as_deref(),
-                        data_res.as_ref(),
-                    ));
+                        for tbl in &selected_tables {
+                            let ddl = if dump_opts.include_structure {
+                                fetch_single_table_ddl(&driver, kind, &db_task, tbl).await
+                            } else {
+                                None
+                            };
+                            let data_res = if dump_opts.include_data {
+                                let qualified = kind.qualified_table(&db_task, tbl);
+                                let q = match row_limit {
+                                    Some(lim) => format!("SELECT * FROM {qualified} LIMIT {lim};"),
+                                    None => format!("SELECT * FROM {qualified};"),
+                                };
+                                driver.execute_query(Some(db_task.as_str()), &q).await.ok()
+                            } else {
+                                None
+                            };
+                            sql.push_str(&build_table_dump_sql_with_options(
+                                kind,
+                                &db_task,
+                                tbl,
+                                ddl.as_deref(),
+                                data_res.as_ref(),
+                                dump_opts,
+                            ));
+                        }
+                        std::fs::write(&dest_for_task, sql)
+                            .map_err(|e| DbmError::Storage(format!("Failed to write file: {e}")))?;
+                        Ok::<_, DbmError>((dest_for_task, selected_tables.len()))
+                    }
+                    DumpOutputMode::OneFilePerTable => {
+                        std::fs::create_dir_all(&dest_for_task).map_err(|e| {
+                            DbmError::Storage(format!("Failed to create directory: {e}"))
+                        })?;
+                        for tbl in &selected_tables {
+                            let ddl = if dump_opts.include_structure {
+                                fetch_single_table_ddl(&driver, kind, &db_task, tbl).await
+                            } else {
+                                None
+                            };
+                            let data_res = if dump_opts.include_data {
+                                let qualified = kind.qualified_table(&db_task, tbl);
+                                let q = match row_limit {
+                                    Some(lim) => format!("SELECT * FROM {qualified} LIMIT {lim};"),
+                                    None => format!("SELECT * FROM {qualified};"),
+                                };
+                                driver.execute_query(Some(db_task.as_str()), &q).await.ok()
+                            } else {
+                                None
+                            };
+                            let mut sql = format!(
+                                "-- ControlDB SQL Dump\n-- Database: {db_task}\n-- Table: {tbl}\n\n"
+                            );
+                            sql.push_str(&build_table_dump_sql_with_options(
+                                kind,
+                                &db_task,
+                                tbl,
+                                ddl.as_deref(),
+                                data_res.as_ref(),
+                                dump_opts,
+                            ));
+                            let file_path = dest_for_task
+                                .join(format!("{}.sql", sanitize_filename(tbl)));
+                            std::fs::write(&file_path, sql).map_err(|e| {
+                                DbmError::Storage(format!("Failed to write {}: {e}", file_path.display()))
+                            })?;
+                        }
+                        Ok::<_, DbmError>((dest_for_task, selected_tables.len()))
+                    }
                 }
-                let prefix = format!("dump_{db_task}");
-                export_sql_file(&prefix, &sql)
             })
             .await;
 
             let _ = this.update(cx, |this, cx| {
-                let msg = match outcome {
-                    Ok(path) => {
-                        let name = path
-                            .file_name()
-                            .and_then(|n| n.to_str())
-                            .unwrap_or("dump.sql");
-                        if this.workspace.locale == Locale::ZhCn {
-                            format!("已转储整库 SQL 到下载目录：{name}")
-                        } else {
-                            format!("Database SQL dump saved to Downloads: {name}")
-                        }
+                let locale = this.workspace.locale;
+                match outcome {
+                    Ok((saved_path, count)) => {
+                        let count_s = count.to_string();
+                        let path_disp = saved_path.to_string_lossy().to_string();
+                        let msg = match output_mode {
+                            DumpOutputMode::SingleFile => locale.tf(
+                                "dump_modal_done_single",
+                                &[("count", count_s.as_str()), ("path", path_disp.as_str())],
+                            ),
+                            DumpOutputMode::OneFilePerTable => locale.tf(
+                                "dump_modal_done_per_table",
+                                &[("count", count_s.as_str()), ("path", path_disp.as_str())],
+                            ),
+                        };
+                        this.dump_sql_modal = None;
+                        this.workspace.status_message = Some(msg);
                     }
-                    Err(err) => format!("转储失败：{err}"),
-                };
-                this.workspace.status_message = Some(msg);
+                    Err(err) => {
+                        let err_s = err.to_string();
+                        if let Some(m) = this.dump_sql_modal.as_mut() {
+                            m.running = false;
+                            m.progress_text = None;
+                            m.error = Some(err_s.clone());
+                        }
+                        this.workspace.status_message =
+                            Some(locale.tf("dump_failed", &[("err", err_s.as_str())]));
+                    }
+                }
                 cx.notify();
             });
         })
@@ -1083,11 +1355,7 @@ impl DbmApp {
             return;
         };
         let Some(sql) = processlist_sql(cfg.kind) else {
-            self.processlist.error = Some(if self.workspace.locale == Locale::ZhCn {
-                format!("{} 引擎不支持会话监控。", cfg.kind.label())
-            } else {
-                format!("{} does not support session monitoring.", cfg.kind.label())
-            });
+            self.processlist.error = Some(self.workspace.locale.tf("pl_unsupported", &[("engine", cfg.kind.label())]));
             cx.notify();
             return;
         };
@@ -1133,7 +1401,7 @@ impl DbmApp {
             let _ = this.update(cx, |this, cx| match outcome {
                 Ok(_) => this.refresh_processlist(cx),
                 Err(err) => {
-                    this.processlist.error = Some(format!("KILL 失败：{err}"));
+                    let err_s = err.to_string(); this.processlist.error = Some(this.workspace.locale.tf("pl_kill_failed", &[("err", err_s.as_str())]));
                     cx.notify();
                 }
             });
@@ -1221,7 +1489,7 @@ impl DbmApp {
             .trim()
             .to_string();
         if src_db.is_empty() || src_tbl.is_empty() || dst_db.is_empty() || dst_tbl.is_empty() {
-            self.schema_diff.error = Some("请完整填写源库/源表与目标库/目标表。".into());
+            self.schema_diff.error = Some(self.workspace.locale.t("sdiff_err_empty"));
             cx.notify();
             return;
         }
@@ -1229,7 +1497,7 @@ impl DbmApp {
             table_columns_detail_sql(src_cfg.kind, &src_db, &src_tbl),
             table_columns_detail_sql(dst_cfg.kind, &dst_db, &dst_tbl),
         ) else {
-            self.schema_diff.error = Some("所选引擎不支持结构对比。".into());
+            self.schema_diff.error = Some(self.workspace.locale.t("sdiff_err_unsupported"));
             cx.notify();
             return;
         };
@@ -1293,11 +1561,11 @@ impl DbmApp {
                 match outcome {
                     Ok(stmts) => {
                         if stmts.is_empty() {
-                            this.schema_diff.summary = "两张表结构完全一致，无需迁移。".into();
-                            this.schema_diff.diff_sql = "-- 表结构无差异".into();
+                            this.schema_diff.summary = this.workspace.locale.t("sdiff_identical");
+                            this.schema_diff.diff_sql = "-- OK".into();
                         } else {
-                            this.schema_diff.summary =
-                                format!("检测到 {} 条结构变更语句。", stmts.len());
+                            let cnt = stmts.len().to_string();
+                            this.schema_diff.summary = this.workspace.locale.tf("sdiff_diff_count", &[("count", cnt.as_str())]);
                             this.schema_diff.diff_sql = stmts.join("\n");
                         }
                     }
@@ -1360,7 +1628,7 @@ impl DbmApp {
             return;
         };
         if dst_cfg.read_only {
-            self.data_transfer.error = Some("目标连接为只读模式，禁止写入数据。".into());
+            self.data_transfer.error = Some(self.workspace.locale.t("dt_err_readonly"));
             cx.notify();
             return;
         }
@@ -1402,13 +1670,13 @@ impl DbmApp {
             .unwrap_or(1000)
             .clamp(1, 100_000);
         if src_db.is_empty() || src_tbl.is_empty() || dst_db.is_empty() || dst_tbl.is_empty() {
-            self.data_transfer.error = Some("请完整填写源表和目标表信息。".into());
+            self.data_transfer.error = Some(self.workspace.locale.t("dt_err_empty"));
             cx.notify();
             return;
         }
         self.data_transfer.running = true;
         self.data_transfer.error = None;
-        self.data_transfer.status = "正在读取源表数据...".into();
+        self.data_transfer.status = self.workspace.locale.t("dt_reading");
         cx.notify();
 
         let src_driver = self.driver_pool.get_or_connect(&src_cfg);
@@ -1464,8 +1732,9 @@ impl DbmApp {
                 this.data_transfer.running = false;
                 match outcome {
                     Ok((rows, batches)) => {
-                        this.data_transfer.status =
-                            format!("传输完成：共写入 {rows} 行（分 {batches} 批执行）。");
+                        let r_s = rows.to_string();
+                        let b_s = batches.to_string();
+                        this.data_transfer.status = this.workspace.locale.tf("dt_done", &[("rows", r_s.as_str()), ("batches", b_s.as_str())]);
                     }
                     Err(err) => {
                         this.data_transfer.error = Some(err.to_string());
@@ -1505,11 +1774,7 @@ impl DbmApp {
             .cloned();
 
         let Some(cfg) = cfg_opt else {
-            self.workspace.status_message = Some(if self.workspace.locale == Locale::ZhCn {
-                "未找到 Redis 连接，请先新建一个 Redis 连接。".into()
-            } else {
-                "No Redis connection found. Please create one first.".into()
-            });
+            self.workspace.status_message = Some(self.workspace.locale.t("redis_no_conn"));
             cx.notify();
             return;
         };
@@ -1654,7 +1919,7 @@ impl DbmApp {
             return;
         };
         if cfg.read_only {
-            self.redis_explorer.error = Some("只读连接禁止执行 SET。".into());
+            self.redis_explorer.error = Some(self.workspace.locale.t("redis_err_readonly_set"));
             cx.notify();
             return;
         }
@@ -1708,7 +1973,7 @@ impl DbmApp {
             return;
         };
         if cfg.read_only {
-            self.redis_explorer.error = Some("只读连接禁止修改 TTL。".into());
+            self.redis_explorer.error = Some(self.workspace.locale.t("redis_err_readonly_ttl"));
             cx.notify();
             return;
         }
@@ -1723,7 +1988,7 @@ impl DbmApp {
             .trim()
             .parse::<i64>()
         else {
-            self.redis_explorer.error = Some("请输入整数秒（-1 表示永不过期）。".into());
+            self.redis_explorer.error = Some(self.workspace.locale.t("redis_err_invalid_ttl"));
             cx.notify();
             return;
         };
@@ -1759,7 +2024,7 @@ impl DbmApp {
             return;
         };
         if cfg.read_only {
-            self.redis_explorer.error = Some("只读连接禁止执行 DEL。".into());
+            self.redis_explorer.error = Some(self.workspace.locale.t("redis_err_readonly_del"));
             cx.notify();
             return;
         }
@@ -1805,11 +2070,7 @@ impl DbmApp {
             Some((cid, db))
         });
         let Some((conn_id, database)) = resolved else {
-            self.workspace.status_message = Some(if self.workspace.locale == Locale::ZhCn {
-                "请先选择一个数据库以查看 ER 关系图。".into()
-            } else {
-                "Select a database first to view its ER Diagram.".into()
-            });
+            self.workspace.status_message = Some(self.workspace.locale.t("er_select_db"));
             cx.notify();
             return;
         };
@@ -1895,6 +2156,25 @@ async fn fetch_single_table_ddl(
         }
     }
     None
+}
+
+fn sanitize_filename(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || matches!(c, '_' | '-' | '.') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim_matches('.');
+    if trimmed.is_empty() {
+        "dump".to_string()
+    } else {
+        trimmed.to_string()
+    }
 }
 
 fn quote_redis_arg(s: &str) -> String {

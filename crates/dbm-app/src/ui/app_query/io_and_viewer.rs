@@ -49,11 +49,7 @@ impl DbmApp {
         let msg = match export_query_result_json(&prefix, result) {
             Ok(path) => {
                 let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("export.json");
-                if locale == Locale::ZhCn {
-                    format!("已导出 JSON 到下载目录：{name}")
-                } else {
-                    format!("Exported JSON to Downloads: {name}")
-                }
+                locale.tf("status_exported_json", &[("name", name)])
             }
             Err(err) => locale.status_export_failed(&err.to_string()),
         };
@@ -116,11 +112,7 @@ impl DbmApp {
         let msg = match export_query_result_xlsx(&prefix, result) {
             Ok(path) => {
                 let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("export.xlsx");
-                if locale == Locale::ZhCn {
-                    format!("已导出 Excel (.xlsx) 到下载目录：{name}")
-                } else {
-                    format!("Exported Excel (.xlsx) to Downloads: {name}")
-                }
+                locale.tf("status_exported_xlsx", &[("name", name)])
             }
             Err(err) => locale.status_export_failed(&err.to_string()),
         };
@@ -134,23 +126,13 @@ impl DbmApp {
     pub(crate) fn run_sql_script_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         cx.spawn_in(window, async move |this, cx| {
             let picked = spawn_tokio(async move {
-                let output = tokio::process::Command::new("osascript")
-                    .args([
-                        "-e",
-                        r#"POSIX path of (choose file of type {"sql", "txt"} with prompt "Run SQL script file")"#,
-                    ])
-                    .output()
-                    .await
-                    .ok()?;
-                if !output.status.success() {
-                    return None;
-                }
-                let path_str = String::from_utf8_lossy(&output.stdout).trim().to_string();
-                if path_str.is_empty() {
-                    return None;
-                }
-                let content = std::fs::read_to_string(&path_str).ok()?;
-                let name = std::path::Path::new(&path_str)
+                let path = crate::services::file_dialog::pick_file(
+                    "Run SQL script file",
+                    &["sql", "txt"],
+                )
+                .await?;
+                let content = std::fs::read_to_string(&path).ok()?;
+                let name = path
                     .file_name()
                     .and_then(|n| n.to_str())
                     .unwrap_or("script.sql")
@@ -197,11 +179,8 @@ impl DbmApp {
             })
         });
         let Some((conn_id, database, table)) = resolved else {
-            self.workspace.status_message = Some(if self.workspace.locale == Locale::ZhCn {
-                "请先打开一张数据表，或在左侧右键点击目标表选择导入。".into()
-            } else {
-                "Open a table tab or right-click a table in the sidebar to import data.".into()
-            });
+            self.workspace.status_message =
+                Some(self.workspace.locale.t("status_open_table_to_import"));
             cx.notify();
             return;
         };
@@ -213,23 +192,16 @@ impl DbmApp {
 
         cx.spawn_in(window, async move |this, cx| {
             let picked = spawn_tokio(async move {
-                let output = tokio::process::Command::new("osascript")
-                    .args([
-                        "-e",
-                        r#"POSIX path of (choose file of type {"csv", "json", "txt"} with prompt "Import CSV or JSON into table")"#,
-                    ])
-                    .output()
-                    .await
-                    .ok()?;
-                if !output.status.success() {
-                    return None;
-                }
-                let path_str = String::from_utf8_lossy(&output.stdout).trim().to_string();
-                if path_str.is_empty() {
-                    return None;
-                }
-                let content = std::fs::read_to_string(&path_str).ok()?;
-                let is_json = path_str.to_ascii_lowercase().ends_with(".json");
+                let path = crate::services::file_dialog::pick_file(
+                    "Import CSV or JSON into table",
+                    &["csv", "json", "txt"],
+                )
+                .await?;
+                let content = std::fs::read_to_string(&path).ok()?;
+                let is_json = path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| e.eq_ignore_ascii_case("json"));
                 Some((is_json, content))
             })
             .await;
@@ -252,7 +224,8 @@ impl DbmApp {
                                 100,
                             );
                             if stmts.is_empty() {
-                                this.workspace.status_message = Some("导入文件为空。".into());
+                                this.workspace.status_message =
+                                    Some(this.workspace.locale.t("status_import_empty"));
                                 cx.notify();
                                 return;
                             }
@@ -345,14 +318,13 @@ impl DbmApp {
                 modal
                     .editor
                     .update(cx, |ed, cx| ed.set_value(formatted, window, cx));
-                modal.validation_msg = Some(Ok(if self.workspace.locale == Locale::ZhCn {
-                    "JSON 校验通过。".into()
-                } else {
-                    "Valid JSON.".into()
-                }));
+                modal.validation_msg = Some(Ok(self.workspace.locale.t("status_valid_json")));
             }
             Err(err) => {
-                modal.validation_msg = Some(Err(format!("JSON 语法错误：{err}")));
+                let err_s = err.to_string();
+                modal.validation_msg = Some(Err(
+                    self.workspace.locale.tf("err_json_syntax", &[("err", &err_s)]),
+                ));
             }
         }
         cx.notify();

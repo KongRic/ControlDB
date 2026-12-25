@@ -9,7 +9,6 @@ use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::i18n::Locale;
 use crate::ui::app_view::DbmApp;
 
 mod dropdown;
@@ -764,11 +763,12 @@ fn designer_subtab_pill(
 
 fn flag_toggle_pill(
     id: &'static str,
-    label: &'static str,
+    label: impl Into<SharedString>,
     active: bool,
     cx: &App,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
+    let label_str: SharedString = label.into();
     div()
         .id(id)
         .px_2()
@@ -793,10 +793,14 @@ fn flag_toggle_pill(
             cx.theme().muted_foreground
         })
         .on_click(on_click)
-        .child(format!("{} {label}", if active { "✓" } else { "○" }))
+        .child(format!("{} {}", if active { "✓" } else { "○" }, label_str))
 }
 
-fn option_row(label: &'static str, control: AnyElement, cx: &App) -> impl IntoElement {
+fn option_row(
+    label: impl Into<SharedString>,
+    control: AnyElement,
+    cx: &App,
+) -> impl IntoElement {
     div()
         .flex()
         .flex_row()
@@ -808,7 +812,7 @@ fn option_row(label: &'static str, control: AnyElement, cx: &App) -> impl IntoEl
                 .text_xs()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(cx.theme().muted_foreground)
-                .child(label),
+                .child(label.into()),
         )
         .child(control)
 }

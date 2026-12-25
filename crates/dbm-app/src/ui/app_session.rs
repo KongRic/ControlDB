@@ -2,15 +2,17 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use dbm_core::{
     Bookmark, BookmarkKind, PersistedTab, QueryHistoryEntry, SqlSnippet, WorkspaceSession,
-    export_sql_file,
+    export_connections_sanitized_json, export_sql_file, parse_imported_connections_json,
 };
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, Theme, ThemeMode};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::i18n::Locale;
+use crate::i18n::{
+    Locale, export_template_to_downloads, import_external_pack_from_path, remove_external_pack,
+};
 use crate::runtime::spawn_tokio;
 use crate::ui::app_view::{DbmApp, TabKind};
 
@@ -595,9 +597,10 @@ impl DbmApp {
 
     pub(crate) fn set_locale(&mut self, next: Locale, cx: &mut Context<Self>) {
         self.workspace.locale = next;
+        self.settings.locale = next.code();
         self.settings.locale_en = next == Locale::EnUs;
         self.persist_settings();
-        self.workspace.status_message = Some(next.status_locale_switched().into());
+        self.workspace.status_message = Some(next.status_locale_switched());
         self.sync_native_menus(cx);
         cx.notify();
     }
@@ -607,18 +610,101 @@ impl DbmApp {
         self.set_locale(next, cx);
     }
 
+    pub(crate) fn select_locale_by_index(&mut self, index: usize, cx: &mut Context<Self>) {
+        if let Some(pack) = Locale::available_locales().get(index) {
+            self.set_locale(pack.locale, cx);
+        }
+    }
+
+    pub(crate) fn import_language_pack_file(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn_in(window, async move |this, cx| {
+            let picked = spawn_tokio(async move {
+                let path = crate::services::file_dialog::pick_file(
+                    "Select ControlDB language pack (.json)",
+                    &["json"],
+                )
+                .await?;
+                Some(import_external_pack_from_path(&path))
+            })
+            .await;
+
+            if let Some(result) = picked {
+                let _ = this.update_in(cx, |this, _, cx| {
+                    match result {
+                        Ok(report) => {
+                            this.workspace.locale = report.locale;
+                            this.settings.locale = report.code;
+                            this.settings.locale_en = report.locale == Locale::EnUs;
+                            this.persist_settings();
+                            this.workspace.status_message = Some(
+                                report.locale.status_lang_imported(
+                                    &report.name,
+                                    report.covered,
+                                    report.total,
+                                ),
+                            );
+                            this.sync_native_menus(cx);
+                        }
+                        Err(err) => {
+                            let locale = this.workspace.locale;
+                            this.workspace.status_message =
+                                Some(locale.status_lang_import_failed(&err));
+                        }
+                    }
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub(crate) fn export_language_template(&mut self, cx: &mut Context<Self>) {
+        let locale = self.workspace.locale;
+        let msg = match export_template_to_downloads(locale) {
+            Ok(path) => {
+                let name = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("locale_template.json");
+                locale.status_lang_exported(name)
+            }
+            Err(err) => locale.status_lang_import_failed(&err),
+        };
+        self.workspace.status_message = Some(msg);
+        cx.notify();
+    }
+
+    pub(crate) fn remove_external_language_pack(&mut self, code: String, cx: &mut Context<Self>) {
+        let was_active = self.workspace.locale.code().eq_ignore_ascii_case(&code);
+        match remove_external_pack(&code) {
+            Ok(removed_name) => {
+                if was_active {
+                    let fallback = Locale::from_code(&code);
+                    self.workspace.locale = fallback;
+                    self.settings.locale = fallback.code();
+                    self.settings.locale_en = fallback == Locale::EnUs;
+                    self.persist_settings();
+                }
+                let locale = self.workspace.locale;
+                self.workspace.status_message = Some(locale.status_lang_removed(&removed_name));
+                self.sync_native_menus(cx);
+            }
+            Err(err) => {
+                let locale = self.workspace.locale;
+                self.workspace.status_message = Some(locale.status_lang_import_failed(&err));
+            }
+        }
+        cx.notify();
+    }
+
     pub(crate) fn set_dark_mode(&mut self, dark: bool, cx: &mut Context<Self>) {
         self.settings.dark_mode = dark;
         self.persist_settings();
-        Theme::change(
-            if dark {
-                ThemeMode::Dark
-            } else {
-                ThemeMode::Light
-            },
-            None,
-            cx,
-        );
+        crate::ui::theme_presets::apply_app_theme(&self.settings, cx);
         self.sync_native_menus(cx);
         cx.refresh_windows();
         cx.notify();
@@ -626,6 +712,93 @@ impl DbmApp {
 
     pub(crate) fn toggle_theme_mode(&mut self, cx: &mut Context<Self>) {
         self.set_dark_mode(!self.settings.dark_mode, cx);
+    }
+
+    pub(crate) fn set_accent_theme(&mut self, accent_id: &str, cx: &mut Context<Self>) {
+        self.settings.accent_theme = accent_id.to_string();
+        self.persist_settings();
+        crate::ui::theme_presets::apply_app_theme(&self.settings, cx);
+        cx.refresh_windows();
+        cx.notify();
+    }
+
+    pub(crate) fn pick_background_image(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.picking_bg_image {
+            return;
+        }
+        self.picking_bg_image = true;
+        cx.notify();
+
+        let prompt = self.workspace.locale.t("setting_bg_pick_prompt");
+        cx.spawn_in(window, async move |this, cx| {
+            let picked = spawn_tokio(async move {
+                let path = crate::services::file_dialog::pick_file(
+                    &prompt,
+                    &["png", "jpg", "jpeg", "webp", "gif", "bmp"],
+                )
+                .await?;
+                let path_str = path.to_string_lossy().to_string();
+                let loaded = crate::ui::theme_presets::load_background_image(&path_str);
+                Some((path_str, loaded))
+            })
+            .await;
+
+            let _ = this.update_in(cx, |this, _, cx| {
+                this.picking_bg_image = false;
+                if let Some((path_str, result)) = picked {
+                    match result {
+                        Ok(img) => {
+                            this.bg_image = Some(img);
+                            this.settings.background_image = Some(path_str.clone());
+                            if this.settings.background_opacity == 0 {
+                                this.settings.background_opacity = 30;
+                            }
+                            this.persist_settings();
+                            crate::ui::theme_presets::apply_app_theme(&this.settings, cx);
+                            cx.refresh_windows();
+                            let name = std::path::Path::new(&path_str)
+                                .file_name()
+                                .and_then(|n| n.to_str())
+                                .unwrap_or(&path_str);
+                            this.workspace.status_message = Some(
+                                this.workspace
+                                    .locale
+                                    .tf("status_bg_image_set", &[("name", name)]),
+                            );
+                        }
+                        Err(err) => {
+                            this.workspace.status_message = Some(err);
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn clear_background_image(&mut self, cx: &mut Context<Self>) {
+        self.bg_image = None;
+        self.settings.background_image = None;
+        self.persist_settings();
+        crate::ui::theme_presets::apply_app_theme(&self.settings, cx);
+        cx.refresh_windows();
+        self.workspace.status_message = Some(self.workspace.locale.t("status_bg_image_cleared"));
+        cx.notify();
+    }
+
+    pub(crate) fn set_background_opacity(&mut self, opacity: u8, cx: &mut Context<Self>) {
+        self.settings.background_opacity = opacity.min(100);
+        self.persist_settings();
+        crate::ui::theme_presets::apply_app_theme(&self.settings, cx);
+        cx.refresh_windows();
+        cx.notify();
+    }
+
+    pub(crate) fn set_background_brightness(&mut self, brightness: u8, cx: &mut Context<Self>) {
+        self.settings.background_brightness = brightness.clamp(20, 180);
+        self.persist_settings();
+        cx.notify();
     }
 
     pub(crate) fn set_default_page_size(&mut self, size: usize, cx: &mut Context<Self>) {
@@ -760,26 +933,94 @@ impl DbmApp {
         cx.notify();
     }
 
+    pub(crate) fn export_connections_json(&mut self, cx: &mut Context<Self>) {
+        let locale = self.workspace.locale;
+        let count = self.workspace.connections.len();
+        let msg = match export_connections_sanitized_json(&self.workspace.connections) {
+            Ok(path) => {
+                let name = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("dbm_connections.json");
+                let count_s = count.to_string();
+                locale.tf("status_conns_exported", &[("count", &count_s), ("name", name)])
+            }
+            Err(err) => {
+                let err_s = err.to_string();
+                locale.tf("status_conns_import_failed", &[("err", &err_s)])
+            }
+        };
+        self.workspace.status_message = Some(msg);
+        cx.notify();
+    }
+
+    pub(crate) fn import_connections_json(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            let picked = spawn_tokio(async move {
+                let path = crate::services::file_dialog::pick_file(
+                    "Select ControlDB connections JSON",
+                    &["json"],
+                )
+                .await?;
+                let content = std::fs::read_to_string(&path).ok()?;
+                Some(parse_imported_connections_json(&content))
+            })
+            .await;
+
+            if let Some(result) = picked {
+                let _ = this.update_in(cx, |this, _, cx| {
+                    let locale = this.workspace.locale;
+                    match result {
+                        Ok(imported) => {
+                            let count = imported.len();
+                            let ts = SystemTime::now()
+                                .duration_since(UNIX_EPOCH)
+                                .map(|d| d.as_millis())
+                                .unwrap_or(0);
+                            let mut existing_ids: std::collections::HashSet<String> = this
+                                .workspace
+                                .connections
+                                .iter()
+                                .map(|c| c.id.clone())
+                                .collect();
+                            for (idx, mut conn) in imported.into_iter().enumerate() {
+                                if existing_ids.contains(&conn.id) {
+                                    conn.id = format!("imp-{ts}-{idx}");
+                                }
+                                existing_ids.insert(conn.id.clone());
+                                this.workspace.connections.push(conn);
+                            }
+                            if let Some(store) = &this.store {
+                                let _ = store.save_all(&this.workspace.connections);
+                            }
+                            let count_s = count.to_string();
+                            this.workspace.status_message =
+                                Some(locale.tf("status_conns_imported", &[("count", &count_s)]));
+                        }
+                        Err(err) => {
+                            let err_s = err.to_string();
+                            this.workspace.status_message = Some(
+                                locale.tf("status_conns_import_failed", &[("err", &err_s)]),
+                            );
+                        }
+                    }
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
     pub(crate) fn import_sql_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         cx.spawn_in(window, async move |this, cx| {
             let picked = spawn_tokio(async move {
-                let output = tokio::process::Command::new("osascript")
-                    .args([
-                        "-e",
-                        r#"POSIX path of (choose file of type {"sql", "txt"} with prompt "Select SQL file")"#,
-                    ])
-                    .output()
-                    .await
-                    .ok()?;
-                if !output.status.success() {
-                    return None;
-                }
-                let path_str = String::from_utf8_lossy(&output.stdout).trim().to_string();
-                if path_str.is_empty() {
-                    return None;
-                }
-                let content = std::fs::read_to_string(&path_str).ok()?;
-                let name = std::path::Path::new(&path_str)
+                let path = crate::services::file_dialog::pick_file(
+                    "Select SQL file",
+                    &["sql", "txt"],
+                )
+                .await?;
+                let content = std::fs::read_to_string(&path).ok()?;
+                let name = path
                     .file_name()
                     .and_then(|n| n.to_str())
                     .unwrap_or("imported.sql")

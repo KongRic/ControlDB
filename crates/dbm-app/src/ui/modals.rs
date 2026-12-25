@@ -5,7 +5,6 @@ use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::i18n::Locale;
 use crate::ui::app_view::DbmApp;
 
 /// Pending destructive SQL waiting for explicit user confirmation.
@@ -48,6 +47,14 @@ pub struct SimplePromptState {
 }
 
 
+/// Pre-execution parameter input modal for parameterized SQL (`:param` / `${var}`).
+pub struct SqlParamPromptState {
+    pub sql: String,
+    pub tab_id: u64,
+    pub allow_multi: bool,
+    pub params: Vec<(String, Entity<InputState>)>,
+}
+
 /// Full-screen-style modal for inspecting & editing long text or JSON cells.
 pub struct CellViewerModalState {
     pub column_name: String,
@@ -64,38 +71,16 @@ impl DbmApp {
     ) -> Option<AnyElement> {
         let prompt = self.dangerous_sql_prompt.clone()?;
         let locale = self.workspace.locale;
-        let reason = match (&prompt.risk, locale) {
-            (SqlRisk::DropStatement { target }, Locale::ZhCn) => {
-                format!("检测到高危 DROP {target} 操作，执行后数据与结构不可恢复。")
+        let is_rtl = locale.is_rtl();
+        let reason = match &prompt.risk {
+            SqlRisk::DropStatement { target } => {
+                locale.tf("risk_drop_statement", &[("target", target)])
             }
-            (SqlRisk::DropStatement { target }, Locale::EnUs) => {
-                format!("Detected destructive DROP {target} statement. This cannot be undone.")
-            }
-            (SqlRisk::TruncateStatement, Locale::ZhCn) => {
-                "检测到 TRUNCATE 清空表操作，将立即清空整张表数据。".to_string()
-            }
-            (SqlRisk::TruncateStatement, Locale::EnUs) => {
-                "Detected TRUNCATE TABLE statement, which immediately wipes all rows.".to_string()
-            }
-            (SqlRisk::UpdateWithoutWhere, Locale::ZhCn) => {
-                "检测到无 WHERE 条件的 UPDATE 语句，将会更新整张表的所有行！".to_string()
-            }
-            (SqlRisk::UpdateWithoutWhere, Locale::EnUs) => {
-                "Detected UPDATE without a WHERE clause — this will overwrite every row!".to_string()
-            }
-            (SqlRisk::DeleteWithoutWhere, Locale::ZhCn) => {
-                "检测到无 WHERE 条件的 DELETE 语句，将会删除整张表的所有行！".to_string()
-            }
-            (SqlRisk::DeleteWithoutWhere, Locale::EnUs) => {
-                "Detected DELETE without a WHERE clause — this will delete every row!".to_string()
-            }
-            (SqlRisk::RedisFlush, Locale::ZhCn) => {
-                "检测到 Redis FLUSHDB / FLUSHALL 命令，将清空整个缓存库！".to_string()
-            }
-            (SqlRisk::RedisFlush, Locale::EnUs) => {
-                "Detected Redis FLUSHDB / FLUSHALL — this will wipe the entire database!".to_string()
-            }
-            _ => "检测到高危 SQL 操作，请确认后执行。".to_string(),
+            SqlRisk::TruncateStatement => locale.t("risk_truncate_statement"),
+            SqlRisk::UpdateWithoutWhere => locale.t("risk_update_no_where"),
+            SqlRisk::DeleteWithoutWhere => locale.t("risk_delete_no_where"),
+            SqlRisk::RedisFlush => locale.t("risk_redis_flush"),
+            _ => String::new(),
         };
 
         let preview: String = prompt.sql.chars().take(600).collect();
@@ -124,6 +109,7 @@ impl DbmApp {
                             div()
                                 .flex()
                                 .flex_row()
+                                .when(is_rtl, |el| el.flex_row_reverse())
                                 .items_center()
                                 .gap_2()
                                 .text_base()
@@ -134,6 +120,7 @@ impl DbmApp {
                         .child(
                             div()
                                 .text_sm()
+                                .when(is_rtl, |el| el.text_right())
                                 .text_color(cx.theme().foreground)
                                 .child(reason),
                         )
@@ -407,6 +394,110 @@ impl DbmApp {
                                         .label(locale.apply_update_btn())
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.save_cell_viewer_modal(true, window, cx);
+                                        })),
+                                ),
+                        ),
+                )
+                .into_any_element(),
+        )
+    }
+
+    pub(crate) fn render_sql_param_modal(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let prompt = self.sql_param_prompt.as_ref()?;
+        let locale = self.workspace.locale;
+        let is_rtl = locale.is_rtl();
+        let fields = prompt.params.clone();
+
+        Some(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(hsla(0., 0., 0., 0.45))
+                .child(
+                    div()
+                        .w(px(480.))
+                        .max_h(px(560.))
+                        .p_5()
+                        .rounded(px(10.))
+                        .bg(cx.theme().background)
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .shadow_lg()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .child(
+                            div()
+                                .text_base()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .when(is_rtl, |el| el.text_right())
+                                .text_color(cx.theme().foreground)
+                                .child(locale.t("param_modal_title")),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .when(is_rtl, |el| el.text_right())
+                                .text_color(cx.theme().muted_foreground)
+                                .child(locale.t("param_modal_hint")),
+                        )
+                        .child(
+                            div()
+                                .id("sql-param-fields-scroll")
+                                .flex_1()
+                                .min_h(px(60.))
+                                .max_h(px(340.))
+                                .overflow_y_scroll()
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .children(fields.into_iter().map(|(name, input)| {
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_1()
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .when(is_rtl, |el| el.text_right())
+                                                .text_color(cx.theme().foreground)
+                                                .child(format!(":{name}")),
+                                        )
+                                        .child(Input::new(&input).small())
+                                })),
+                        )
+                        .child(
+                            div()
+                                .pt_1()
+                                .flex()
+                                .when(is_rtl, |el| el.flex_row_reverse())
+                                .when(!is_rtl, |el| el.flex_row())
+                                .justify_end()
+                                .gap_2()
+                                .child(
+                                    Button::new("cancel-sql-param")
+                                        .small()
+                                        .ghost()
+                                        .label(locale.cancel_btn())
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.sql_param_prompt = None;
+                                            cx.notify();
+                                        })),
+                                )
+                                .child(
+                                    Button::new("confirm-sql-param")
+                                        .small()
+                                        .primary()
+                                        .label(locale.t("param_modal_run"))
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.submit_sql_param_prompt(window, cx);
                                         })),
                                 ),
                         ),

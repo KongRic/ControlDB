@@ -957,6 +957,9 @@ pub struct ConnectionConfig {
     /// Optional environment badge: `"prod"`, `"staging"`, or `"dev"`.
     #[serde(default)]
     pub env_tag: Option<String>,
+    /// Optional sidebar folder/group name for organizing connections.
+    #[serde(default)]
+    pub group: String,
 }
 
 impl ConnectionConfig {
@@ -988,6 +991,7 @@ impl ConnectionConfig {
             ssh_key_path: None,
             read_only: false,
             env_tag: None,
+            group: String::new(),
         }
     }
 
@@ -1015,6 +1019,7 @@ impl ConnectionConfig {
             ssh_key_path: None,
             read_only: false,
             env_tag: None,
+            group: String::new(),
         }
     }
 

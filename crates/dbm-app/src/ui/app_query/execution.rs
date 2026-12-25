@@ -1,4 +1,10 @@
+use std::collections::HashMap;
+
+use dbm_core::{extract_sql_params, substitute_sql_params};
+use gpui_kit::component::input::InputState;
+
 use super::*;
+use crate::ui::modals::SqlParamPromptState;
 
 impl DbmApp {
     pub(crate) fn run_editor_sql(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -41,6 +47,11 @@ impl DbmApp {
             .active_connection()
             .is_some_and(|c| c.kind == DatabaseKind::Redis);
         if !is_redis {
+            let params = extract_sql_params(&sql);
+            if !params.is_empty() {
+                self.open_sql_param_prompt(tab_id, sql, params, true, window, cx);
+                return;
+            }
             let stmts = split_sql_statements(&sql);
             if stmts.len() > 1 {
                 self.execute_multi_sql(tab_id, stmts, window, cx);
@@ -50,6 +61,55 @@ impl DbmApp {
 
         let page_size = self.settings.default_page_size;
         self.execute_sql_page(tab_id, sql, None, 1, page_size, window, cx);
+    }
+
+    pub(crate) fn open_sql_param_prompt(
+        &mut self,
+        tab_id: u64,
+        sql: String,
+        param_names: Vec<String>,
+        allow_multi: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let fields: Vec<(String, Entity<InputState>)> = param_names
+            .into_iter()
+            .map(|name| {
+                let placeholder = format!(":{name}");
+                let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+                (name, input)
+            })
+            .collect();
+        if let Some((_, first)) = fields.first() {
+            first.update(cx, |inp, cx| inp.focus(window, cx));
+        }
+        self.sql_param_prompt = Some(SqlParamPromptState {
+            sql,
+            tab_id,
+            allow_multi,
+            params: fields,
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn submit_sql_param_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(prompt) = self.sql_param_prompt.take() else {
+            return;
+        };
+        let mut values = HashMap::with_capacity(prompt.params.len());
+        for (name, input) in &prompt.params {
+            values.insert(name.clone(), input.read(cx).value().to_string());
+        }
+        let resolved_sql = substitute_sql_params(&prompt.sql, &values);
+        if prompt.allow_multi {
+            let stmts = split_sql_statements(&resolved_sql);
+            if stmts.len() > 1 {
+                self.execute_multi_sql(prompt.tab_id, stmts, window, cx);
+                return;
+            }
+        }
+        let page_size = self.settings.default_page_size;
+        self.execute_sql_page(prompt.tab_id, resolved_sql, None, 1, page_size, window, cx);
     }
 
     pub(crate) fn go_prev_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -542,6 +602,17 @@ impl DbmApp {
             return;
         };
         self.workspace.completions = None;
+        let is_redis = self
+            .workspace
+            .active_connection()
+            .is_some_and(|c| c.kind == DatabaseKind::Redis);
+        if !is_redis {
+            let params = extract_sql_params(&stmt);
+            if !params.is_empty() {
+                self.open_sql_param_prompt(tab_id, stmt, params, false, window, cx);
+                return;
+            }
+        }
         let page_size = self.settings.default_page_size;
         self.execute_sql_page(tab_id, stmt, None, 1, page_size, window, cx);
     }
@@ -592,11 +663,9 @@ impl DbmApp {
         let raw = ed.read(cx).value().to_string();
         let count = raw.matches(&find).count();
         if count == 0 {
-            self.workspace.status_message = Some(if self.workspace.locale == Locale::ZhCn {
-                format!("未找到匹配项：「{find}」。")
-            } else {
-                format!("No matches found for '{find}'.")
-            });
+            self.workspace.status_message = Some(
+                self.workspace.locale.tf("find_no_matches", &[("find", &find)]),
+            );
             cx.notify();
             return;
         }
@@ -605,11 +674,10 @@ impl DbmApp {
             s.set_value(updated, window, cx);
             s.focus(window, cx);
         });
-        self.workspace.status_message = Some(if self.workspace.locale == Locale::ZhCn {
-            format!("已替换 {count} 处匹配项。")
-        } else {
-            format!("Replaced {count} occurrence(s).")
-        });
+        let c_s = count.to_string();
+        self.workspace.status_message = Some(
+            self.workspace.locale.tf("find_replaced_count", &[("count", &c_s)]),
+        );
         cx.notify();
     }
 

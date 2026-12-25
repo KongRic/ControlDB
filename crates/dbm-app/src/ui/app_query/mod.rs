@@ -14,7 +14,6 @@ use gpui_kit::component::input::EditorState;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::*;
 
-use crate::i18n::Locale;
 use crate::runtime::spawn_tokio;
 use crate::state::{PaginationState, QueryExecutionState};
 use crate::ui::app_view::{

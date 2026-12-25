@@ -1,4 +1,5 @@
 pub mod driver_pool;
+pub mod file_dialog;
 pub mod sql_completion;
 pub mod ssh_tunnel;
 

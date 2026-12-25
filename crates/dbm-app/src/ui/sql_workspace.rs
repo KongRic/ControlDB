@@ -1,4 +1,7 @@
-use dbm_core::{DatabaseKind, compute_column_stats};
+use dbm_core::{
+    DatabaseKind, ExplainWarningKind, analyze_explain_result, compute_column_stats,
+    parse_sql_error_line,
+};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Editor, Input};
 use gpui_kit::component::resizable::{resizable_panel, v_resizable};
@@ -198,6 +201,13 @@ impl DbmApp {
             .or_else(|| self.workspace.status_message.clone())
             .unwrap_or_else(|| locale.status_ready_short().to_string());
 
+        let has_bg = self.bg_image.is_some();
+        let ws_bg = if has_bg {
+            gpui_kit::transparent_black()
+        } else {
+            cx.theme().background
+        };
+
         div()
             .size_full()
             .min_h_0()
@@ -205,7 +215,7 @@ impl DbmApp {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .bg(cx.theme().background)
+            .bg(ws_bg)
             // Navicat-style Multi-Tab Bar
             .child(
                 div()
@@ -320,6 +330,15 @@ impl DbmApp {
                             ),
                     )
             )
+            // Colored environment indicator bar for active prod / staging / dev connection
+            .when_some(active_conn_env.clone(), |el, env| {
+                let bar_color = match env.as_str() {
+                    "prod" => cx.theme().red,
+                    "staging" => cx.theme().yellow,
+                    _ => cx.theme().green,
+                };
+                el.child(div().w_full().h(px(2.5)).bg(bar_color))
+            })
             .when(is_designer_tab, |el| {
                 el.child(self.render_table_designer_workspace(cx))
             })
@@ -929,7 +948,7 @@ impl DbmApp {
                 .into_any_element(),
 
             QueryExecutionState::Error(err) => {
-                let is_zh = locale == crate::i18n::Locale::ZhCn;
+                let error_line = parse_sql_error_line(err);
                 div()
                     .id("sql-error-scroll")
                     .flex_1()
@@ -960,8 +979,22 @@ impl DbmApp {
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(cx.theme().red)
-                                    .child(if is_zh { "执行失败" } else { "ERROR" }),
-                            ),
+                                    .child(locale.t("sql_exec_error_badge")),
+                            )
+                            .when_some(error_line, |el, line_no| {
+                                let line_s = line_no.to_string();
+                                el.child(
+                                    div()
+                                        .px_1p5()
+                                        .py_0p5()
+                                        .rounded(px(4.))
+                                        .bg(cx.theme().red.opacity(0.14))
+                                        .text_xs()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(cx.theme().red)
+                                        .child(locale.tf("sql_error_line_badge", &[("line", &line_s)])),
+                                )
+                            }),
                     )
                     .child(
                         div()
@@ -983,40 +1016,29 @@ impl DbmApp {
                 let table_state = tab.result_table.clone();
                 let selected = tab.selected_cell;
 
-                let col_stats_items: Option<(String, Vec<(&'static str, String)>)> =
+                let col_stats_items: Option<(String, Vec<(String, String)>)> =
                     selected.and_then(|(_, col_ix)| {
                         let s = compute_column_stats(result, col_ix)?;
-                        let is_zh = locale == crate::i18n::Locale::ZhCn;
-                        let mut metrics: Vec<(&'static str, String)> = Vec::new();
-                        metrics.push((if is_zh { "行数" } else { "Rows" }, s.total_rows.to_string()));
+                        let mut metrics: Vec<(String, String)> = Vec::new();
+                        metrics.push((locale.t("stat_rows"), s.total_rows.to_string()));
                         if s.null_count > 0 {
-                            metrics.push((
-                                if is_zh { "非空" } else { "Non-Null" },
-                                s.non_null_count.to_string(),
-                            ));
-                            metrics.push((
-                                if is_zh { "NULL" } else { "Null" },
-                                s.null_count.to_string(),
-                            ));
+                            metrics.push((locale.t("stat_non_null"), s.non_null_count.to_string()));
+                            metrics.push((locale.t("stat_null"), s.null_count.to_string()));
                         }
-                        metrics.push((
-                            if is_zh { "去重" } else { "Distinct" },
-                            s.distinct_count.to_string(),
-                        ));
+                        metrics.push((locale.t("stat_distinct"), s.distinct_count.to_string()));
                         if s.non_null_count > 0
                             && s.numeric_count == s.non_null_count
                             && let (Some(mn), Some(mx)) = (s.min_num, s.max_num)
                         {
-                            metrics.push((if is_zh { "合计" } else { "Sum" }, format_stat_num(s.sum)));
-                            metrics.push((if is_zh { "均值" } else { "Avg" }, format_stat_num(s.avg)));
-                            metrics.push((if is_zh { "最小" } else { "Min" }, format_stat_num(mn)));
-                            metrics.push((if is_zh { "最大" } else { "Max" }, format_stat_num(mx)));
+                            metrics.push((locale.t("stat_sum"), format_stat_num(s.sum)));
+                            metrics.push((locale.t("stat_avg"), format_stat_num(s.avg)));
+                            metrics.push((locale.t("stat_min"), format_stat_num(mn)));
+                            metrics.push((locale.t("stat_max"), format_stat_num(mx)));
                         }
                         Some((s.column_name, metrics))
                     });
 
                 let inline_add_bar = self.inline_add_row.as_ref().map(|add_row| {
-                    let is_zh = locale == crate::i18n::Locale::ZhCn;
                     let fields = add_row.fields.clone();
                     div()
                         .px_2p5()
@@ -1038,11 +1060,7 @@ impl DbmApp {
                                         .text_xs()
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(cx.theme().foreground)
-                                        .child(if is_zh {
-                                            "行内新增记录（留空列将跳过，输入 NULL 表示空值）"
-                                        } else {
-                                            "Inline Add Row (empty skipped; type NULL for SQL NULL)"
-                                        }),
+                                        .child(locale.t("inline_add_row_hint")),
                                 )
                                 .child(
                                     div()
@@ -1053,7 +1071,7 @@ impl DbmApp {
                                             Button::new("inline-add-submit-btn")
                                                 .xsmall()
                                                 .primary()
-                                                .label(if is_zh { "提交插入" } else { "Insert" })
+                                                .label(locale.t("inline_insert_btn"))
                                                 .on_click(cx.listener(|this, _, window, cx| {
                                                     this.submit_inline_add_row(window, cx);
                                                 })),
@@ -1062,7 +1080,7 @@ impl DbmApp {
                                             Button::new("inline-add-sql-btn")
                                                 .xsmall()
                                                 .outline()
-                                                .label(if is_zh { "SQL 模板" } else { "SQL Template" })
+                                                .label(locale.t("inline_sql_template_btn"))
                                                 .on_click(cx.listener(|this, _, window, cx| {
                                                     this.inline_add_row = None;
                                                     this.insert_row_template(window, cx);
@@ -1072,7 +1090,7 @@ impl DbmApp {
                                             Button::new("inline-add-cancel-btn")
                                                 .xsmall()
                                                 .ghost()
-                                                .label(if is_zh { "取消" } else { "Cancel" })
+                                                .label(locale.cancel_btn())
                                                 .on_click(cx.listener(|this, _, _, cx| {
                                                     this.inline_add_row = None;
                                                     cx.notify();
@@ -1105,6 +1123,44 @@ impl DbmApp {
                                         .child(Input::new(&inp).small())
                                 })),
                         )
+                });
+
+                let explain_insights = analyze_explain_result(result);
+                let explain_banner = (!explain_insights.is_empty()).then(|| {
+                    div()
+                        .px_2p5()
+                        .py_1()
+                        .border_b_1()
+                        .border_color(cx.theme().border)
+                        .bg(cx.theme().yellow.opacity(0.08))
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_1p5()
+                        .children(explain_insights.into_iter().map(|ins| {
+                            let (badge_label, color) = match ins.kind {
+                                ExplainWarningKind::FullTableScan => {
+                                    (locale.t("explain_full_scan"), cx.theme().red)
+                                }
+                                ExplainWarningKind::Filesort => {
+                                    (locale.t("explain_filesort"), cx.theme().yellow)
+                                }
+                                ExplainWarningKind::TempTable => {
+                                    (locale.t("explain_temp_table"), cx.theme().yellow)
+                                }
+                            };
+                            div()
+                                .px_2()
+                                .py_0p5()
+                                .rounded(px(4.))
+                                .bg(color.opacity(0.14))
+                                .border_1()
+                                .border_color(color.opacity(0.4))
+                                .text_xs()
+                                .text_color(color)
+                                .child(format!("⚠ {badge_label}: {}", ins.detail))
+                        }))
                 });
 
                 let show_utility_bar = result_sets_len > 1 || is_tabular;
@@ -1280,7 +1336,6 @@ impl DbmApp {
                             .into_any_element()
                     }
                 } else {
-                    let is_zh = locale == crate::i18n::Locale::ZhCn;
                     let elapsed_sec = format!("{:.3}s", elapsed_ms as f64 / 1000.0);
                     div()
                         .flex_1()
@@ -1317,21 +1372,13 @@ impl DbmApp {
                             div()
                                 .pl_3p5()
                                 .text_color(cx.theme().muted_foreground)
-                                .child(if is_zh {
-                                    format!("> 受影响行数: {affected_rows}")
-                                } else {
-                                    format!("> Affected rows: {affected_rows}")
-                                }),
+                                .child(locale.tf("exec_affected_rows", &[("rows", &affected_rows.to_string())])),
                         )
                         .child(
                             div()
                                 .pl_3p5()
                                 .text_color(cx.theme().muted_foreground)
-                                .child(if is_zh {
-                                    format!("> 耗时: {elapsed_sec} ({elapsed_ms} ms)")
-                                } else {
-                                    format!("> Time: {elapsed_sec} ({elapsed_ms} ms)")
-                                }),
+                                .child(locale.tf("exec_elapsed_time", &[("sec", &elapsed_sec), ("ms", &elapsed_ms.to_string())])),
                         )
                         .into_any_element()
                 };
@@ -1345,6 +1392,7 @@ impl DbmApp {
                     .flex_col()
                     .overflow_hidden()
                     .children(utility_bar)
+                    .children(explain_banner)
                     .children(inline_add_bar)
                     .child(body)
                     .into_any_element()
@@ -1502,7 +1550,7 @@ impl DbmApp {
                                 Button::new("set-cell-null-btn")
                                     .xsmall()
                                     .ghost()
-                                    .label(if locale == crate::i18n::Locale::ZhCn { "设为 NULL" } else { "Set NULL" })
+                                    .label(locale.t("set_null_btn"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.set_selected_cell_null(window, cx);
                                     })),

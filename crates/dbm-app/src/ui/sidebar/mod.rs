@@ -99,8 +99,9 @@ impl DbmApp {
                     ),
             )
             // Tree list
-            .child(
-                div()
+            .child({
+                let has_groups = connections.iter().any(|c| !c.group.trim().is_empty());
+                let mut tree = div()
                     .id("sidebar-tree-scroll")
                     .flex_1()
                     .min_h_0()
@@ -117,15 +118,118 @@ impl DbmApp {
                                 .text_color(cx.theme().muted_foreground)
                                 .child(locale.empty_connections_hint()),
                         )
-                    })
-                    .children(connections.into_iter().map(|conn| {
+                    });
+
+                if !has_groups {
+                    tree = tree.children(connections.into_iter().map(|conn| {
                         self.render_sidebar_connection_node(
                             conn,
                             &filter_lower,
                             &active_table_target,
                             cx,
                         )
-                    })),
-            )
+                    }));
+                } else {
+                    let mut grouped: BTreeMap<String, Vec<ConnectionConfig>> = BTreeMap::new();
+                    let mut ungrouped: Vec<ConnectionConfig> = Vec::new();
+                    for conn in connections {
+                        let g = conn.group.trim();
+                        if g.is_empty() {
+                            ungrouped.push(conn);
+                        } else {
+                            grouped.entry(g.to_string()).or_default().push(conn);
+                        }
+                    }
+
+                    let mut ordered_groups: Vec<(String, String, Vec<ConnectionConfig>)> = grouped
+                        .into_iter()
+                        .map(|(g, list)| (g.clone(), g, list))
+                        .collect();
+                    if !ungrouped.is_empty() {
+                        ordered_groups.push((
+                            "__ungrouped__".to_string(),
+                            locale.t("sidebar_ungrouped"),
+                            ungrouped,
+                        ));
+                    }
+
+                    for (group_key, group_label, items) in ordered_groups {
+                        let is_collapsed = self.collapsed_conn_groups.contains(&group_key)
+                            && filter_lower.is_empty();
+                        let count = items.len();
+                        let toggle_key = group_key.clone();
+
+                        tree = tree.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_0p5()
+                                .child(
+                                    div()
+                                        .id(SharedString::from(format!("conn-grp-{group_key}")))
+                                        .px_2()
+                                        .py_1()
+                                        .rounded(px(5.))
+                                        .cursor_pointer()
+                                        .hover(|s| s.bg(cx.theme().accent))
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .justify_between()
+                                        .gap_1p5()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            if !this.collapsed_conn_groups.remove(&toggle_key) {
+                                                this.collapsed_conn_groups.insert(toggle_key.clone());
+                                            }
+                                            cx.notify();
+                                        }))
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .flex_row()
+                                                .items_center()
+                                                .gap_1p5()
+                                                .min_w_0()
+                                                .child(
+                                                    div()
+                                                        .text_xs()
+                                                        .text_color(cx.theme().muted_foreground)
+                                                        .child(if is_collapsed { "▸" } else { "▾" }),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .text_xs()
+                                                        .font_weight(FontWeight::SEMIBOLD)
+                                                        .text_color(cx.theme().muted_foreground)
+                                                        .whitespace_nowrap()
+                                                        .child(group_label),
+                                                ),
+                                        )
+                                        .child(
+                                            div()
+                                                .px_1p5()
+                                                .py_0p5()
+                                                .rounded(px(4.))
+                                                .bg(cx.theme().secondary)
+                                                .text_xs()
+                                                .text_color(cx.theme().muted_foreground)
+                                                .child(count.to_string()),
+                                        ),
+                                )
+                                .when(!is_collapsed, |el| {
+                                    el.children(items.into_iter().map(|conn| {
+                                        self.render_sidebar_connection_node(
+                                            conn,
+                                            &filter_lower,
+                                            &active_table_target,
+                                            cx,
+                                        )
+                                    }))
+                                }),
+                        );
+                    }
+                }
+                tree
+            })
     }
 }

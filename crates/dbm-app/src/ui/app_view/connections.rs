@@ -172,6 +172,10 @@ impl DbmApp {
         self.workspace.databases_by_conn.remove(&conn_id);
         self.workspace.tables_by_db.retain(|(cid, _), _| cid != &conn_id);
         self.workspace.columns_by_db.retain(|(cid, _), _| cid != &conn_id);
+        self.workspace.views_by_db.retain(|(cid, _), _| cid != &conn_id);
+        self.workspace.routines_by_db.retain(|(cid, _), _| cid != &conn_id);
+        self.workspace.triggers_by_db.retain(|(cid, _), _| cid != &conn_id);
+        self.workspace.expanded_db_folders.retain(|(cid, _, _)| cid != &conn_id);
         self.workspace.expanded_connections.insert(conn_id.clone());
 
         let Some(config) = self.workspace.connection_by_id(&conn_id).cloned() else {
@@ -182,8 +186,24 @@ impl DbmApp {
             let locale = self.workspace.locale;
             self.workspace.status_message =
                 Some(locale.status_using_designated_dbs(designated.len(), &config.name));
-            self.workspace.databases_by_conn.insert(conn_id, designated);
-            cx.notify();
+            let expanded_dbs: Vec<String> = self
+                .workspace
+                .expanded_databases
+                .iter()
+                .filter(|(cid, db)| cid == &conn_id && designated.contains(db))
+                .map(|(_, db)| db.clone())
+                .collect();
+            self.workspace
+                .expanded_databases
+                .retain(|(cid, db)| cid != &conn_id || designated.contains(db));
+            self.workspace.databases_by_conn.insert(conn_id.clone(), designated);
+            if expanded_dbs.is_empty() {
+                cx.notify();
+            } else {
+                for db in expanded_dbs {
+                    self.load_database_tables_and_columns(conn_id.clone(), db, window, cx);
+                }
+            }
         } else {
             self.load_all_databases(conn_id, false, window, cx);
         }
@@ -199,6 +219,12 @@ impl DbmApp {
         let key = (conn_id.clone(), database.clone());
         self.workspace.tables_by_db.remove(&key);
         self.workspace.columns_by_db.remove(&key);
+        self.workspace.views_by_db.remove(&key);
+        self.workspace.routines_by_db.remove(&key);
+        self.workspace.triggers_by_db.remove(&key);
+        self.workspace
+            .expanded_db_folders
+            .retain(|(cid, db, _)| !(cid == &conn_id && db == &database));
         self.workspace.expanded_databases.remove(&key);
         self.toggle_database(conn_id, database, window, cx);
     }
@@ -226,7 +252,7 @@ impl DbmApp {
         cx.spawn_in(window, async move |this, cx| {
             let outcome = spawn_tokio(async move { driver.list_databases().await }).await;
 
-            let _ = this.update_in(cx, |this, _, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 let locale = this.workspace.locale;
                 this.workspace.loading_connections.remove(&conn_id);
                 match outcome {
@@ -248,8 +274,36 @@ impl DbmApp {
                             }
                         }
                         this.sync_workspace_context_from_active_tab();
+                        this.workspace
+                            .expanded_databases
+                            .retain(|(cid, db)| cid != &conn_id || dbs.contains(db));
+                        let dbs_to_reload: Vec<String> = this
+                            .workspace
+                            .expanded_databases
+                            .iter()
+                            .filter(|(cid, db)| {
+                                cid == &conn_id
+                                    && !this
+                                        .workspace
+                                        .tables_by_db
+                                        .contains_key(&(cid.clone(), db.clone()))
+                                    && !this
+                                        .workspace
+                                        .loading_databases
+                                        .contains(&(cid.clone(), db.clone()))
+                            })
+                            .map(|(_, db)| db.clone())
+                            .collect();
                         this.workspace.databases_by_conn.insert(conn_id.clone(), dbs);
                         this.persist_metadata_cache();
+                        for db in dbs_to_reload {
+                            this.load_database_tables_and_columns(
+                                conn_id.clone(),
+                                db,
+                                window,
+                                cx,
+                            );
+                        }
                     }
                     Err(err) => {
                         if !this.workspace.databases_by_conn.contains_key(&conn_id) {
@@ -421,8 +475,18 @@ impl DbmApp {
             return;
         }
 
-        self.workspace.expanded_databases.insert(key.clone());
+        self.workspace.expanded_databases.insert(key);
+        self.load_database_tables_and_columns(conn_id, database, window, cx);
+    }
 
+    pub(crate) fn load_database_tables_and_columns(
+        &mut self,
+        conn_id: String,
+        database: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let key = (conn_id.clone(), database.clone());
         let Some(config) = self.workspace.connection_by_id(&conn_id).cloned() else {
             return;
         };
@@ -449,7 +513,9 @@ impl DbmApp {
             .detach();
         }
 
-        if self.workspace.tables_by_db.contains_key(&key) {
+        if self.workspace.tables_by_db.contains_key(&key)
+            || self.workspace.loading_databases.contains(&key)
+        {
             cx.notify();
             return;
         }

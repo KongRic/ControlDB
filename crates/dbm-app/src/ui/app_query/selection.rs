@@ -355,11 +355,8 @@ impl DbmApp {
             tab.result_selection_mode = ResultSelectionMode::Rows;
         }
         self.sync_result_table_selection(tab_id, cx);
-        let msg = if self.workspace.locale == Locale::ZhCn {
-            format!("已全选 {count} 行（按 ⌘C 复制，⌘⇧C 含表头复制）")
-        } else {
-            format!("Selected all {count} rows (⌘C to copy, ⌘⇧C with headers)")
-        };
+        let c_s = count.to_string();
+        let msg = self.workspace.locale.tf("status_selected_all_rows", &[("count", &c_s)]);
         self.set_copy_status(tab_id, msg, cx);
         true
     }
@@ -384,11 +381,8 @@ impl DbmApp {
             tab.result_selection_mode = ResultSelectionMode::Columns;
         }
         self.sync_result_table_selection(tab_id, cx);
-        let msg = if self.workspace.locale == Locale::ZhCn {
-            format!("已全选 {count} 列（按 ⌘C 复制数据，右键可复制列名）")
-        } else {
-            format!("Selected all {count} columns")
-        };
+        let c_s = count.to_string();
+        let msg = self.workspace.locale.tf("status_selected_all_cols", &[("count", &c_s)]);
         self.set_copy_status(tab_id, msg, cx);
         true
     }
@@ -535,7 +529,7 @@ impl DbmApp {
 
     pub(crate) fn render_result_context_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let menu = self.result_context_menu.clone()?;
-        let is_zh = self.workspace.locale == Locale::ZhCn;
+        let locale = self.workspace.locale;
 
         let position = match &menu {
             ResultContextMenu::Header { position, .. }
@@ -573,37 +567,21 @@ impl DbmApp {
                     .max(1);
 
                 let copy_names_label = if col_count > 1 {
-                    if is_zh {
-                        format!("复制选中列名 ({col_count} 列)")
-                    } else {
-                        format!("Copy Column Names ({col_count})")
-                    }
-                } else if is_zh {
-                    "复制列名".to_string()
+                    let c_s = col_count.to_string();
+                    locale.tf("ctx_copy_col_names_count", &[("count", &c_s)])
                 } else {
-                    "Copy Column Name".to_string()
+                    locale.t("ctx_copy_col_name")
                 };
                 let copy_col_data_label = if col_count > 1 {
-                    if is_zh {
-                        format!("复制选中列数据 ({col_count} 列)  ⌘C")
-                    } else {
-                        format!("Copy Selected Columns ({col_count})  ⌘C")
-                    }
-                } else if is_zh {
-                    "复制该列数据  ⌘C".to_string()
+                    let c_s = col_count.to_string();
+                    locale.tf("ctx_copy_selected_cols_data", &[("count", &c_s)])
                 } else {
-                    "Copy Column Data  ⌘C".to_string()
+                    locale.t("ctx_copy_col_data_sc")
                 };
                 let copy_col_with_hdr_label = if col_count > 1 {
-                    if is_zh {
-                        "复制选中列（含列名）  ⌘⇧C".to_string()
-                    } else {
-                        "Copy Columns with Headers  ⌘⇧C".to_string()
-                    }
-                } else if is_zh {
-                    "复制该列（含列名）  ⌘⇧C".to_string()
+                    locale.t("ctx_copy_cols_headers")
                 } else {
-                    "Copy Column with Header  ⌘⇧C".to_string()
+                    locale.t("ctx_copy_col_header")
                 };
 
                 card = card
@@ -644,11 +622,7 @@ impl DbmApp {
                     .child(div().my_1().h(px(1.)).bg(cx.theme().border))
                     .child(ctx_menu_item(
                         "ctx-res-select-all-cols",
-                        if is_zh {
-                            "全选所有列"
-                        } else {
-                            "Select All Columns"
-                        },
+                        locale.t("ctx_select_all_cols"),
                         false,
                         cx,
                         cx.listener(|this, _, _, cx| {
@@ -680,49 +654,26 @@ impl DbmApp {
                 let row_count = selected_row_count.max(1);
 
                 let copy_cell_label = if let Some((r_cnt, c_cnt)) = range_dims {
-                    if is_zh {
-                        format!("复制选中区域 ({r_cnt}×{c_cnt})  ⌘C")
-                    } else {
-                        format!("Copy Selection ({r_cnt}×{c_cnt})  ⌘C")
-                    }
+                    let r_s = r_cnt.to_string();
+                    let c_s = c_cnt.to_string();
+                    locale.tf("ctx_copy_selection_range", &[("rows", &r_s), ("cols", &c_s)])
                 } else if is_cell_mode {
-                    if is_zh {
-                        "复制单元格  ⌘C".to_string()
-                    } else {
-                        "Copy Cell  ⌘C".to_string()
-                    }
-                } else if is_zh {
-                    "复制单元格".to_string()
+                    locale.t("ctx_copy_cell_sc")
                 } else {
-                    "Copy Cell".to_string()
+                    locale.copy_cell_btn()
                 };
                 let copy_rows_label = if row_count > 1 {
-                    if is_zh {
-                        format!("复制选中行 ({row_count} 行)  ⌘C")
-                    } else {
-                        format!("Copy Selected Rows ({row_count})  ⌘C")
-                    }
+                    let r_s = row_count.to_string();
+                    locale.tf("ctx_copy_selected_rows_sc", &[("count", &r_s)])
                 } else if !is_cell_mode {
-                    if is_zh {
-                        "复制当前行 (TSV)  ⌘C".to_string()
-                    } else {
-                        "Copy Row (TSV)  ⌘C".to_string()
-                    }
-                } else if is_zh {
-                    "复制当前行 (TSV)".to_string()
+                    locale.t("ctx_copy_row_tsv_sc")
                 } else {
-                    "Copy Row (TSV)".to_string()
+                    locale.t("ctx_copy_row_tsv")
                 };
                 let copy_rows_hdr_label = if row_count > 1 {
-                    if is_zh {
-                        "复制选中行（含表头）  ⌘⇧C".to_string()
-                    } else {
-                        "Copy Rows with Headers  ⌘⇧C".to_string()
-                    }
-                } else if is_zh {
-                    "复制当前行（含表头）  ⌘⇧C".to_string()
+                    locale.t("ctx_copy_rows_headers_sc")
                 } else {
-                    "Copy Row with Headers  ⌘⇧C".to_string()
+                    locale.t("ctx_copy_row_headers_sc")
                 };
 
                 card = card
@@ -761,11 +712,7 @@ impl DbmApp {
                     .child(div().my_1().h(px(1.)).bg(cx.theme().border))
                     .child(ctx_menu_item(
                         "ctx-res-copy-this-col-name",
-                        if is_zh {
-                            "复制当前列名"
-                        } else {
-                            "Copy Column Name"
-                        },
+                        locale.t("ctx_copy_col_name"),
                         false,
                         cx,
                         cx.listener(move |this, _, _, cx| {
@@ -775,11 +722,7 @@ impl DbmApp {
                     ))
                     .child(ctx_menu_item(
                         "ctx-res-copy-this-col-data",
-                        if is_zh {
-                            "复制当前列数据"
-                        } else {
-                            "Copy Column Data"
-                        },
+                        locale.t("ctx_copy_col_data"),
                         false,
                         cx,
                         cx.listener(move |this, _, _, cx| {
@@ -791,15 +734,10 @@ impl DbmApp {
                     .child(ctx_menu_item(
                         "ctx-res-copy-json",
                         if row_count > 1 {
-                            if is_zh {
-                                format!("复制选中行为 JSON ({row_count} 行)")
-                            } else {
-                                format!("Copy Rows as JSON ({row_count})")
-                            }
-                        } else if is_zh {
-                            "复制为 JSON".to_string()
+                            let r_s = row_count.to_string();
+                            locale.tf("ctx_copy_rows_json_count", &[("count", &r_s)])
                         } else {
-                            "Copy as JSON".to_string()
+                            locale.t("ctx_copy_as_json")
                         },
                         false,
                         cx,
@@ -811,15 +749,10 @@ impl DbmApp {
                     .child(ctx_menu_item(
                         "ctx-res-copy-insert",
                         if row_count > 1 {
-                            if is_zh {
-                                format!("复制选中行为 INSERT SQL ({row_count} 行)")
-                            } else {
-                                format!("Copy Rows as INSERT SQL ({row_count})")
-                            }
-                        } else if is_zh {
-                            "复制为 INSERT SQL".to_string()
+                            let r_s = row_count.to_string();
+                            locale.tf("ctx_copy_rows_insert_count", &[("count", &r_s)])
                         } else {
-                            "Copy as INSERT SQL".to_string()
+                            locale.t("ctx_copy_as_insert")
                         },
                         false,
                         cx,
@@ -831,11 +764,7 @@ impl DbmApp {
                     .child(div().my_1().h(px(1.)).bg(cx.theme().border))
                     .child(ctx_menu_item(
                         "ctx-res-select-all-rows",
-                        if is_zh {
-                            "全选所有行  ⌘A"
-                        } else {
-                            "Select All Rows  ⌘A"
-                        },
+                        locale.t("ctx_select_all_rows_sc"),
                         false,
                         cx,
                         cx.listener(|this, _, _, cx| {

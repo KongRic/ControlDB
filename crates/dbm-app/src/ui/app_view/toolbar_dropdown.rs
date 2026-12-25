@@ -128,7 +128,7 @@ impl DbmApp {
 
     pub(super) fn render_toolbar_dropdown(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let dropdown = self.toolbar_dropdown.clone()?;
-        let is_zh = self.workspace.locale == Locale::ZhCn;
+        let locale = self.workspace.locale;
         let (position, card_width) = match &dropdown {
             ToolbarDropdown::Connection { position } => (*position, px(320.)),
             ToolbarDropdown::Database { position } => (*position, px(240.)),
@@ -167,7 +167,7 @@ impl DbmApp {
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(cx.theme().muted_foreground)
-                            .child(if is_zh { "切换连接" } else { "Switch Connection" }),
+                            .child(locale.t("toolbar_switch_conn")),
                     )
                     .child(
                         div()
@@ -184,11 +184,7 @@ impl DbmApp {
                                         .py_2()
                                         .text_xs()
                                         .text_color(cx.theme().muted_foreground)
-                                        .child(if is_zh {
-                                            "暂无可用连接"
-                                        } else {
-                                            "No connections available"
-                                        }),
+                                        .child(locale.t("toolbar_no_conns")),
                                 )
                             })
                             .children(conns.into_iter().enumerate().map(|(idx, cfg)| {
@@ -335,7 +331,7 @@ impl DbmApp {
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(cx.theme().muted_foreground)
-                                    .child(if is_zh { "切换数据库" } else { "Switch Database" }),
+                                    .child(locale.t("toolbar_switch_db")),
                             )
                             .when_some(refresh_cid, |el, cid| {
                                 el.child(
@@ -351,7 +347,7 @@ impl DbmApp {
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             this.load_all_databases(cid.clone(), false, window, cx);
                                         }))
-                                        .child(if is_zh { "刷新" } else { "Refresh" }),
+                                        .child(locale.refresh_btn()),
                                 )
                             }),
                     )
@@ -370,11 +366,7 @@ impl DbmApp {
                                         .py_2()
                                         .text_xs()
                                         .text_color(cx.theme().muted_foreground)
-                                        .child(if is_zh {
-                                            "请先选择连接"
-                                        } else {
-                                            "Select a connection first"
-                                        }),
+                                        .child(locale.t("toolbar_select_conn_first")),
                                 )
                             })
                             .when(active_conn_id.is_some() && is_loading, |el| {
@@ -384,11 +376,7 @@ impl DbmApp {
                                         .py_2()
                                         .text_xs()
                                         .text_color(cx.theme().muted_foreground)
-                                        .child(if is_zh {
-                                            "正在加载数据库..."
-                                        } else {
-                                            "Loading databases..."
-                                        }),
+                                        .child(locale.t("toolbar_loading_dbs")),
                                 )
                             })
                             .when(
@@ -400,11 +388,7 @@ impl DbmApp {
                                             .py_2()
                                             .text_xs()
                                             .text_color(cx.theme().muted_foreground)
-                                            .child(if is_zh {
-                                                "暂无数据库，请点击刷新"
-                                            } else {
-                                                "No databases found. Click Refresh."
-                                            }),
+                                            .child(locale.t("toolbar_no_dbs")),
                                     )
                                 },
                             )

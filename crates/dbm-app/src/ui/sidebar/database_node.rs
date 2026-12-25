@@ -225,8 +225,7 @@ impl DbmApp {
 
                 if conn.kind == DatabaseKind::Redis {
                     if tables.is_empty() {
-                        let is_zh = self.workspace.locale
-                            == crate::i18n::Locale::ZhCn;
+                        let locale = self.workspace.locale;
                         db_el.child(
                             div()
                                 .pl_6()
@@ -237,11 +236,9 @@ impl DbmApp {
                                     cx.theme().muted_foreground,
                                 )
                                 .child(if db_loading {
-                                    "…"
-                                } else if is_zh {
-                                    "(无键)"
+                                    "…".to_string()
                                 } else {
-                                    "(no keys)"
+                                    locale.t("sidebar_no_keys")
                                 }),
                         )
                     } else {
@@ -704,21 +701,21 @@ impl DbmApp {
                             },
                         ))
                         .when(conn.kind != DatabaseKind::Redis && conn.kind != DatabaseKind::Access, |el| {
-                            let is_zh = self.workspace.locale == crate::i18n::Locale::ZhCn;
-                            let folder_specs: [(&'static str, &'static str, Vec<String>); 3] = [
+                            let locale = self.workspace.locale;
+                            let folder_specs: [(&'static str, String, Vec<String>); 3] = [
                                 (
                                     "views",
-                                    if is_zh { "视图" } else { "Views" },
+                                    locale.t("sidebar_views"),
                                     self.workspace.views_by_db.get(&(conn_id.clone(), db_name.clone())).cloned().unwrap_or_default(),
                                 ),
                                 (
                                     "routines",
-                                    if is_zh { "函数/过程" } else { "Functions" },
+                                    locale.t("sidebar_functions"),
                                     self.workspace.routines_by_db.get(&(conn_id.clone(), db_name.clone())).cloned().unwrap_or_default(),
                                 ),
                                 (
                                     "triggers",
-                                    if is_zh { "触发器" } else { "Triggers" },
+                                    locale.t("sidebar_triggers"),
                                     self.workspace.triggers_by_db.get(&(conn_id.clone(), db_name.clone())).cloned().unwrap_or_default(),
                                 ),
                             ];
@@ -789,7 +786,7 @@ impl DbmApp {
                                                             .text_xs()
                                                             .italic()
                                                             .text_color(cx.theme().muted_foreground)
-                                                            .child(if is_zh { "(空)" } else { "(empty)" }),
+                                                            .child(locale.t("sidebar_empty")),
                                                     )
                                                 })
                                                 .children(items.into_iter().enumerate().map(|(ii, item_name)| {
