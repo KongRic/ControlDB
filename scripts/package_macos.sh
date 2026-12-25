@@ -19,7 +19,7 @@ SKIP_BUILD="${SKIP_BUILD:-0}"
 TARGET="${TARGET:-}"
 
 VERSION="$(
-  awk -F'"' '/^version[[:space:]]*=/ { print $2; exit }' "${REPO_ROOT}/crates/dbm-app/Cargo.toml"
+  awk -F'"' '/^version[[:space:]]*=/ { print $2; exit }' "${REPO_ROOT}/Cargo.toml"
 )"
 VERSION="${VERSION:-0.1.0}"
 
