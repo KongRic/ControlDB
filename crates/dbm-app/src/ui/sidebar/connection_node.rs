@@ -48,12 +48,21 @@ impl DbmApp {
             });
         }
 
-        let expand_prefix = if is_loading {
-            "…"
-        } else if is_expanded {
-            "▾"
+        let expand_indicator: AnyElement = if is_loading {
+            div()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child("…")
+                .into_any_element()
         } else {
-            "▸"
+            Icon::new(if is_expanded {
+                IconName::ChevronDown
+            } else {
+                IconName::ChevronRight
+            })
+            .size(px(13.))
+            .text_color(cx.theme().muted_foreground)
+            .into_any_element()
         };
 
         let conn_id_arrow = conn_id.clone();
@@ -71,13 +80,15 @@ impl DbmApp {
             .gap_1()
             .child(
                 div()
+                    .group(SharedString::from(format!("conn-row-{conn_id}")))
+                    .relative()
                     .px_1p5()
                     .py_1()
                     .rounded(px(6.))
+                    .overflow_hidden()
                     .flex()
                     .flex_row()
                     .items_center()
-                    .justify_between()
                     .gap_0p5()
                     .bg(if is_active {
                         cx.theme().accent
@@ -101,6 +112,7 @@ impl DbmApp {
                             .id(SharedString::from(format!("conn-arrow-{conn_id}")))
                             .w(px(18.))
                             .h(px(18.))
+                            .flex_shrink_0()
                             .rounded(px(4.))
                             .cursor_pointer()
                             .flex()
@@ -121,13 +133,14 @@ impl DbmApp {
                                     );
                                 },
                             ))
-                            .child(expand_prefix),
+                            .child(expand_indicator),
                     )
                     .child(
                         div()
                             .id(SharedString::from(format!("conn-toggle-{conn_id}")))
                             .flex_1()
                             .min_w_0()
+                            .overflow_hidden()
                             .cursor_pointer()
                             .flex()
                             .flex_row()
@@ -154,6 +167,7 @@ impl DbmApp {
                                 div()
                                     .w(px(7.))
                                     .h(px(7.))
+                                    .flex_shrink_0()
                                     .rounded_full()
                                     .bg(if is_expanded {
                                         cx.theme().green
@@ -166,10 +180,14 @@ impl DbmApp {
                                 img(self.engine_icons.for_kind(conn.kind))
                                     .w(px(16.))
                                     .h(px(16.))
+                                    .flex_shrink_0()
                                     .rounded(px(3.)),
                             )
                             .child(
                                 div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .overflow_hidden()
                                     .text_sm()
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(cx.theme().foreground)
@@ -179,6 +197,7 @@ impl DbmApp {
                             .when(conn.read_only, |el| {
                                 el.child(
                                     div()
+                                        .flex_shrink_0()
                                         .text_xs()
                                         .text_color(cx.theme().red)
                                         .child("🔒"),
@@ -192,6 +211,7 @@ impl DbmApp {
                                 };
                                 el.child(
                                     div()
+                                        .flex_shrink_0()
                                         .px_1()
                                         .rounded(px(3.))
                                         .bg(color.opacity(0.16))
@@ -204,9 +224,26 @@ impl DbmApp {
                     )
                     .child(
                         div()
+                            .absolute()
+                            .right_1()
+                            .top_0p5()
+                            .bottom_0p5()
                             .flex()
                             .flex_row()
+                            .items_center()
                             .gap_0p5()
+                            .px_1()
+                            .rounded(px(4.))
+                            .bg(if is_active {
+                                cx.theme().accent
+                            } else {
+                                cx.theme().sidebar
+                            })
+                            .opacity(0.)
+                            .group_hover(
+                                SharedString::from(format!("conn-row-{conn_id}")),
+                                |s| s.opacity(1.),
+                            )
                             .child(
                                 Button::new(SharedString::from(format!(
                                     "refresh-{conn_id}"

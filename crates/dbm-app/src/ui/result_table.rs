@@ -1,5 +1,6 @@
 use std::cmp::Ordering;
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use dbm_core::{CellValue, QueryResult};
 use gpui_kit::component::table::{Column, TableDelegate, TableState};
@@ -37,27 +38,25 @@ impl Render for TextTooltip {
     }
 }
 
-#[derive(Clone)]
-struct RenderedCell {
-    text: SharedString,
-    is_null: bool,
+fn cell_display_shared(cell: &CellValue) -> SharedString {
+    match cell {
+        CellValue::Null => SharedString::new_static("NULL"),
+        CellValue::Bool(true) => SharedString::new_static("true"),
+        CellValue::Bool(false) => SharedString::new_static("false"),
+        _ => SharedString::from(cell.display_text()),
+    }
 }
 
-#[derive(Clone)]
-struct RenderedRow {
-    original_row_ix: usize,
-    cells: Vec<RenderedCell>,
-}
-
-/// Virtualized table delegate that pre-formats cell text into `SharedString`,
-/// supports instant client-side filtering, column sorting, column drag-reordering,
-/// and multi-row / multi-column / cell selection while preserving original row indices.
+/// Virtualized table delegate that shares `Arc<QueryResult>` with zero cell duplication,
+/// stores only a compact `Vec<usize>` row-index order, and formats cells on demand only
+/// for rows currently visible in the viewport.
 pub struct QueryResultDelegate {
+    result: Arc<QueryResult>,
     columns: Vec<Column>,
     col_order: Vec<usize>,
     col_names: Vec<SharedString>,
     col_tooltips: Vec<Option<SharedString>>,
-    rows: Vec<RenderedRow>,
+    row_indices: Vec<usize>,
     sort: Option<(usize, bool)>,
     selected_cell: Option<(usize, usize)>,
     selected_cell_range: Option<((usize, usize), (usize, usize))>,
@@ -69,7 +68,7 @@ pub struct QueryResultDelegate {
 
 impl QueryResultDelegate {
     pub fn from_result(
-        result: &QueryResult,
+        result: Arc<QueryResult>,
         filter: &str,
         sort: Option<(usize, bool)>,
         col_tooltips: Vec<Option<String>>,
@@ -101,14 +100,15 @@ impl QueryResultDelegate {
             columns.push(column);
         }
 
-        let rows = build_rendered_rows(result, filter, sort);
+        let row_indices = build_row_indices(&result, filter, sort);
 
         Self {
+            result,
             columns,
             col_order,
             col_names,
             col_tooltips,
-            rows,
+            row_indices,
             sort,
             selected_cell: None,
             selected_cell_range: None,
@@ -133,7 +133,7 @@ impl QueryResultDelegate {
     }
 
     pub fn visual_row_indices(&self) -> Vec<usize> {
-        self.rows.iter().map(|r| r.original_row_ix).collect()
+        self.row_indices.clone()
     }
 
     pub fn visual_col_order(&self) -> Vec<usize> {
@@ -144,7 +144,7 @@ impl QueryResultDelegate {
     /// preserving the existing `TableState` horizontal/vertical scroll offsets and column widths.
     pub fn update_rows_in_place(
         &mut self,
-        result: &QueryResult,
+        result: Arc<QueryResult>,
         filter: &str,
         sort: Option<(usize, bool)>,
         col_tooltips: Vec<Option<String>>,
@@ -158,7 +158,8 @@ impl QueryResultDelegate {
         {
             return false;
         }
-        self.rows = build_rendered_rows(result, filter, sort);
+        self.row_indices = build_row_indices(&result, filter, sort);
+        self.result = result;
         self.sort = sort;
         self.col_tooltips = col_tooltips
             .into_iter()
@@ -168,24 +169,25 @@ impl QueryResultDelegate {
     }
 }
 
-fn build_rendered_rows(
+fn build_row_indices(
     result: &QueryResult,
     filter: &str,
     sort: Option<(usize, bool)>,
-) -> Vec<RenderedRow> {
+) -> Vec<usize> {
     let filter_lower = filter.trim().to_ascii_lowercase();
-    let mut indices: Vec<usize> = (0..result.rows.len())
-        .filter(|&row_ix| {
-            if filter_lower.is_empty() {
-                return true;
-            }
-            result.rows[row_ix].iter().any(|cell| {
-                cell.display_text()
-                    .to_ascii_lowercase()
-                    .contains(&filter_lower)
+    let mut indices: Vec<usize> = if filter_lower.is_empty() {
+        (0..result.rows.len()).collect()
+    } else {
+        (0..result.rows.len())
+            .filter(|&row_ix| {
+                result.rows[row_ix].iter().any(|cell| {
+                    cell.display_text()
+                        .to_ascii_lowercase()
+                        .contains(&filter_lower)
+                })
             })
-        })
-        .collect();
+            .collect()
+    };
 
     if let Some((sort_col, asc)) = sort
         && sort_col < result.columns.len()
@@ -198,21 +200,6 @@ fn build_rendered_rows(
     }
 
     indices
-        .into_iter()
-        .map(|original_row_ix| {
-            let cells = result.rows[original_row_ix]
-                .iter()
-                .map(|cell| RenderedCell {
-                    text: SharedString::from(cell.display_text()),
-                    is_null: cell.is_null(),
-                })
-                .collect();
-            RenderedRow {
-                original_row_ix,
-                cells,
-            }
-        })
-        .collect()
 }
 
 fn compare_cells(a: Option<&CellValue>, b: Option<&CellValue>, asc: bool) -> Ordering {
@@ -254,7 +241,7 @@ impl TableDelegate for QueryResultDelegate {
     }
 
     fn rows_count(&self, _: &App) -> usize {
-        self.rows.len()
+        self.row_indices.len()
     }
 
     fn column(&self, col_ix: usize, _: &App) -> Column {
@@ -287,8 +274,9 @@ impl TableDelegate for QueryResultDelegate {
             return Some(SharedString::from(format!("{}", row_ix + 1)));
         }
         let orig_col = *self.col_order.get(col_ix - 1)?;
-        let cell = self.rows.get(row_ix)?.cells.get(orig_col)?;
-        Some(cell.text.clone())
+        let original_row_ix = *self.row_indices.get(row_ix)?;
+        let cell = self.result.rows.get(original_row_ix)?.get(orig_col)?;
+        Some(cell_display_shared(cell))
     }
 
     fn render_th(
@@ -300,7 +288,8 @@ impl TableDelegate for QueryResultDelegate {
         let tab_id = self.tab_id;
         if col_ix == 0 {
             let app_all = self.app.clone();
-            let all_selected = !self.rows.is_empty() && self.selected_rows.len() == self.rows.len();
+            let all_selected =
+                !self.row_indices.is_empty() && self.selected_rows.len() == self.row_indices.len();
             return div()
                 .id(SharedString::from(format!("res-th-rownum-{tab_id}")))
                 .size_full()
@@ -476,11 +465,7 @@ impl TableDelegate for QueryResultDelegate {
         let app_left = self.app.clone();
         let app_right = self.app.clone();
         let tab_id = self.tab_id;
-        let original_row_ix = self
-            .rows
-            .get(row_ix)
-            .map(|r| r.original_row_ix)
-            .unwrap_or(row_ix);
+        let original_row_ix = self.row_indices.get(row_ix).copied().unwrap_or(row_ix);
         let is_in_selected_row = self.selected_rows.contains(&original_row_ix);
 
         let range_bounds = self.selected_cell_range.map(|((r1, c1), (r2, c2))| {
@@ -679,12 +664,13 @@ impl TableDelegate for QueryResultDelegate {
             });
 
         let (text, is_null) = match self
+            .result
             .rows
-            .get(row_ix)
-            .and_then(|row| row.cells.get(orig_col))
+            .get(original_row_ix)
+            .and_then(|row| row.get(orig_col))
         {
-            Some(cell) if !cell.is_null => (cell.text.clone(), false),
-            _ => (SharedString::from("NULL"), true),
+            Some(cell) if !cell.is_null() => (cell_display_shared(cell), false),
+            _ => (SharedString::new_static("NULL"), true),
         };
 
         let text_color = if is_in_selected_row {

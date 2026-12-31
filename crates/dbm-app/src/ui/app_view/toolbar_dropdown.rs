@@ -126,18 +126,26 @@ impl DbmApp {
         cx.notify();
     }
 
-    pub(super) fn render_toolbar_dropdown(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn render_toolbar_dropdown(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let dropdown = self.toolbar_dropdown.clone()?;
         let locale = self.workspace.locale;
         let (position, card_width) = match &dropdown {
             ToolbarDropdown::Connection { position } => (*position, px(320.)),
             ToolbarDropdown::Database { position } => (*position, px(240.)),
         };
+        let vp_w = f32::from(window.viewport_size().width);
+        let card_w_f = f32::from(card_width);
+        let max_left = (vp_w - card_w_f - 12.0).max(12.0);
+        let left_px = (f32::from(position.x) - card_w_f * 0.6).clamp(12.0, max_left);
 
         let mut card = div()
             .id("toolbar-dropdown-card")
             .absolute()
-            .right(px(12.))
+            .left(px(left_px))
             .top(position.y + px(14.))
             .w(card_width)
             .rounded(px(6.))

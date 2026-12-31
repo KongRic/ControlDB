@@ -5,11 +5,11 @@
 <h1 align="center">ControlDB</h1>
 
 <p align="center">
-  Un client natif haute performance pour bases de données et entrepôts de données, conçu en <strong>100% Pure Rust + GPUI</strong>
+  Un client natif haute performance pour bases de données et entrepôts de données, conçu en <strong>100% Pure Rust + GPUI</strong> avec <strong>AI SQL Agent</strong> intégré
 </p>
 
 <p align="center">
-  <code>Rust 2024 Edition</code> · <code>Rendu GPU GPUI</code> · <code>Apache-2.0</code> · <code>macOS</code> · <code>Linux</code> · <code>Windows</code>
+  <code>Rust 2024 Edition</code> · <code>Rendu GPU GPUI</code> · <code>AI SQL Agent intégré</code> · <code>Apache-2.0</code> · <code>macOS</code> · <code>Linux</code> · <code>Windows</code>
 </p>
 
 <p align="center">
@@ -23,37 +23,36 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><strong>Télécharger v0.2.0</strong></a> ·
-  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-macos-aarch64.dmg">macOS (Apple Silicon)</a> ·
-  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-macos-x86_64.dmg">macOS (Intel)</a> ·
-  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-linux-amd64.deb">Linux (.deb)</a> ·
-  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-linux-x86_64.tar.gz">Linux (.tar.gz)</a> ·
-  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-windows-x86_64.zip">Windows (.zip)</a>
+  <a href="../../releases/latest"><strong>Télécharger v0.3.0</strong></a> ·
+  <a href="../../releases/download/v0.3.0/ControlDB-0.3.0-macos-aarch64.dmg">macOS (Apple Silicon)</a> ·
+  <a href="../../releases/download/v0.3.0/ControlDB-0.3.0-macos-x86_64.dmg">macOS (Intel)</a> ·
+  <a href="../../releases/download/v0.3.0/ControlDB-0.3.0-linux-amd64.deb">Linux (.deb)</a> ·
+  <a href="../../releases/download/v0.3.0/ControlDB-0.3.0-linux-x86_64.tar.gz">Linux (.tar.gz)</a> ·
+  <a href="../../releases/download/v0.3.0/ControlDB-0.3.0-windows-x86_64.zip">Windows (.zip)</a>
 </p>
 
 ---
 
 ## Aperçu de l'interface
 
-| Nouvelle connexion · sept moteurs dans un seul dialogue | Espace de requêtes · de SQL à l'export |
+| AI SQL Agent · requêtes automatiques et analyse structurée | Assistant IA · multi-connexions et collaboration avec l'éditeur |
 | :---: | :---: |
-| <img src="crates/dbm-app/assets/screenshots/01-connection.png" alt="New connection" width="480" /> | <img src="crates/dbm-app/assets/screenshots/02-query.png" alt="Query workspace" width="480" /> |
-| Concepteur visuel de tables · modifier le schéma sans écrire de DDL | Diagramme ER · clés étrangères et inférence par nommage |
-| <img src="crates/dbm-app/assets/screenshots/03-table-designer.png" alt="Table designer" width="480" /> | <img src="crates/dbm-app/assets/screenshots/04-er-diagram.png" alt="ER diagram" width="480" /> |
+| <img src="crates/dbm-app/assets/screenshots/05-ai-analysis.png" alt="AI SQL Agent data analysis" width="480" /> | <img src="crates/dbm-app/assets/screenshots/06-ai-capabilities.png" alt="AI assistant capabilities" width="480" /> |
+| Espace de requêtes · de SQL à l'export | Concepteur visuel de tables · modifier le schéma sans écrire de DDL |
+| <img src="crates/dbm-app/assets/screenshots/02-query.png" alt="Query workspace" width="480" /> | <img src="crates/dbm-app/assets/screenshots/03-table-designer.png" alt="Table designer" width="480" /> |
 
 ### Par rapport aux clients Electron
 
-| Critère | ControlDB | Client Electron typique |
+| Critère | ControlDB (GPUI natif) | Client Electron typique |
 | :--- | :--- | :--- |
 | Démarrage jusqu'à stabilisation | **0,85 s** | 2,8 s |
-| Mémoire physique au repos | **80 Mo** | 420 Mo |
+| Mémoire physique au repos (1 onglet) | **76,3 Mo** (`MALLOC` alloué **28,7 Mo**) | 420 Mo |
+| 9 onglets × 1 000 lignes | **119,6 Mo** | — |
 | Taille du DMG | **18,9 Mo** | 110 Mo |
 | Défilement d'1 million de lignes | **120 FPS** | 45 FPS |
 | CPU au repos | **0,6 %** | 3,5 % |
 
-Vingt onglets ouverts et trois connexions de production ne font presque pas tourner le ventilateur ; ce gain de légèreté ne retire aucune fonctionnalité.
-
-> Le démarrage, la mémoire, la taille du DMG et le CPU de la colonne ControlDB sont mesurés sur la version macOS arm64 (au repos, sans connexion) ; les FPS de défilement et la colonne Electron sont des références.
+> Le démarrage, la mémoire, la taille du DMG et le CPU de la colonne ControlDB sont mesurés sur la version macOS arm64 (`phys_footprint` du Moniteur d'activité) ; les FPS de défilement et la colonne Electron sont des références. Les `76,3 Mo` au repos incluent le tas `MALLOC` (`28,7 Mo` alloués, `34,2 Mo` avec fragmentation), `IOSurface` (`12,1 Mo`) et les tampons graphiques Metal (`10,2 Mo`) ; lors du rendu actif, le triple tampon `IOSurface` peut atteindre environ `48 Mo`.
 
 ## Bases de données et entrepôts pris en charge
 
@@ -69,27 +68,35 @@ Vingt onglets ouverts et trois connexions de production ne font presque pas tour
 
 ## Détails de l'interface
 
-### 1. Nouvelle connexion
+### 1. AI SQL Agent — requêtes automatiques et analyse de données
 
-![Nouvelle connexion](crates/dbm-app/assets/screenshots/01-connection.png)
+![AI SQL Agent analyse de données](crates/dbm-app/assets/screenshots/05-ai-analysis.png)
 
-- **Sept moteurs en icônes** : MySQL, PostgreSQL, Hologres, Doris, Redis, SQLite, Access.
-- **Noms et groupes de connexions** : séparez les environnements de test et de production, et recherchez bases et tables directement dans la barre latérale.
-- **Base de données facultative** : plusieurs bases séparées par des virgules, ou laissez vide pour charger toutes les bases et colonnes en arrière-plan.
-- **Sécurité dans le même formulaire** : TLS/SSL, tunnel SSH bastion, mode lecture seule et étiquettes DEV / STAGING / PROD, avec un bouton de test avant l'enregistrement.
-- **Arborescence** : marquez les tables fréquentes d'une étoile, actualisez, modifiez ou supprimez une connexion sur place.
+- **Exécution SQL en lecture seule multi-étapes** : planifie et exécute automatiquement `SHOW TABLES`, `DESCRIBE`, `SHOW INDEX` ainsi que des `SELECT` avec jointures et agrégations à partir du langage naturel, avec trace d'exécution repliable et temps total.
+- **Rendu Markdown natif** : affichage en streaming SSE des tableaux, listes, titres, code en ligne et blocs de code, avec sélection/copie de texte et boutons d'action dédiés aux blocs SQL.
+- **Protection des grandes tables et timeouts** : vérifie d'abord les index et la volumétrie avant d'échantillonner, avec un timeout de 25 s par requête et un bouton d'arrêt immédiat.
+- **Navigation rapide dans la conversation** : la règle latérale à droite affiche au survol l'historique des questions pour sauter instantanément à n'importe quel échange.
 
-### 2. Espace de requêtes
+### 2. Assistant IA — multi-connexions, éditeur et validation d'écriture
+
+![Capacités de l'assistant IA](crates/dbm-app/assets/screenshots/06-ai-capabilities.png)
+
+- **Multi-connexions et connaissance du schéma actif** : détecte toutes les connexions disponibles et les tables de la base courante ; changez de cible depuis le sélecteur de contexte ou interrogez directement une autre connexion.
+- **Collaboration bidirectionnelle avec l'éditeur SQL** : lit le contenu ou la sélection active pour diagnostiquer et optimiser vos requêtes, puis ajoute, insère au curseur, remplace ou exécute directement le SQL généré.
+- **Approbation humaine pour les écritures et DDL** : les opérations `INSERT`, `UPDATE`, `DELETE` et `DDL` se mettent en pause avec une carte de confirmation avant exécution (strictement bloquées sur les connexions en lecture seule).
+- **Protocole compatible OpenAI et trousseau système** : fonctionne avec toute API compatible OpenAI (Base URL et modèle personnalisés), avec stockage sécurisé de la clé API dans le Keychain du système.
+
+### 3. Espace de requêtes
 
 ![Espace de requêtes](crates/dbm-app/assets/screenshots/02-query.png)
 
-- **Onglets indépendants** : chaque onglet garde sa connexion et sa base active, commutables depuis la barre supérieure.
-- **Trois modes d'exécution** : script complet (`⌘+↵`), instruction sous le curseur uniquement, ou plan `EXPLAIN`.
+- **Onglets indépendants et panneau latéral IA** : chaque onglet garde sa connexion et sa base active, commutables depuis la barre supérieure aux côtés du bouton d'ouverture/redimensionnement de l'assistant IA.
+- **Trois modes d'exécution et bouton dans la marge** : script complet (`⌘+↵`), instruction sous le curseur (y compris depuis la marge de ligne) ou plan `EXPLAIN`.
 - **Filtrer sans SQL** : contrôles `WHERE` / `ORDER BY` côté serveur au-dessus de l'éditeur, plus un filtre rapide sur les lignes affichées.
-- **Tri et export** : tri par en-tête de colonne, durée et pagination dans la barre d'état, export CSV, JSON, SQL ou Excel depuis cette même barre.
+- **Tri, statistiques de colonnes et export** : tri par en-tête, statistiques en direct sur les colonnes sélectionnées (total, NULL, somme, moyenne), durée et export CSV, JSON, SQL ou Excel.
 - **Métadonnées asynchrones** : vous pouvez écrire immédiatement après la connexion, la complétion des tables et colonnes suit en arrière-plan.
 
-### 3. Concepteur de tables
+### 4. Concepteur de tables
 
 ![Concepteur de tables](crates/dbm-app/assets/screenshots/03-table-designer.png)
 
@@ -97,15 +104,12 @@ Vingt onglets ouverts et trois connexions de production ne font presque pas tour
 - **Propriétés complètes** : raccourcis de valeur par défaut (`NULL`, `0`, `''`, `CURRENT_TIMESTAMP`), UNSIGNED, ZEROFILL, mise à jour par horodatage, charset et collation.
 - **Cinq onglets** : Colonnes, Index, Clés étrangères, Options et Aperçu SQL ; enregistrement par `⌘S`. Pour les nouvelles tables comme pour les `ALTER TABLE` incrémentaux.
 
-### 4. Diagramme ER
-
-![Diagramme ER](crates/dbm-app/assets/screenshots/04-er-diagram.png)
-
-- **Une carte par table** listant les colonnes et leurs types, avec le nombre de tables et de relations dans le titre.
-- **Clés étrangères + inférence par nommage** : le panneau de droite répertorie chaque relation en signalant celles qui sont déduites, ce qui rend lisibles même les schémas sans clés étrangères déclarées.
-
 ## Fonctionnalités clés
 
+- **Panneau latéral AI SQL Agent intégré** :
+  - **Exploration et analyse automatiques** : requêtes SQL multi-étapes en lecture seule avec trace repliable, rendu Markdown natif en streaming (tableaux, listes, code), garde-fous pour grandes tables et timeout de 25 s.
+  - **Validation d'écriture sécurisée et multi-connexions** : carte d'approbation obligatoire pour `INSERT`/`UPDATE`/`DELETE`/`DDL` (bloqué en lecture seule), requêtes inter-connexions et détection automatique du schéma actif.
+  - **Collaboration éditeur et gestion des conversations** : lecture du tampon/sélection, ajout/insertion/remplacement/exécution SQL, historique multi-sessions persistant, bouton d'arrêt, règle de saut rapide et compatibilité avec toute API OpenAI (clé dans le Keychain).
 - **Contexte de connexion indépendant par onglet** : chaque onglet conserve sa propre connexion et base active avec changement rapide dans la barre d'outils, permettant de travailler sur plusieurs environnements en parallèle sans interférence.
 - **Persistance de session** : sauvegarde automatique des onglets ouverts, requêtes SQL, connexions/bases associées, bases épinglées et disposition de l'interface pour une reprise instantanée au redémarrage.
 - **Sécurité et résilience de niveau production** :
@@ -126,15 +130,44 @@ Vingt onglets ouverts et trois connexions de production ne font presque pas tour
   - **Thèmes d'accentuation et fond d'écran personnalisé** : modes clair/sombre, 8 thèmes de couleurs (Défaut, Bleu, Indigo, Violet, Émeraude, Sarcelle, Rose, Ambre) et image d'arrière-plan locale avec réglage d'opacité, de luminosité et panneaux translucides.
   - **Intégration native multiplateforme** : barre de menus native sous macOS, barre de menus intégrée sous Linux et Windows, et boîtes de dialogue système sur les trois plateformes.
 
+## Raccourcis clavier
+
+Compatible avec `Cmd` sur macOS et `Ctrl` sur Windows/Linux :
+
+| Raccourci | Action |
+| :--- | :--- |
+| `Cmd/Ctrl + Enter` | Exécuter le SQL (ou la sélection) |
+| `Cmd/Ctrl + Shift + Enter` | Exécuter l'instruction au curseur |
+| `Alt + Cmd + E` | Afficher le plan `EXPLAIN` |
+| `Cmd/Ctrl + Z` | Annuler (modifications programmatiques et sélection incluses) |
+| `Cmd/Ctrl + Shift + Z` / `Cmd/Ctrl + Y` | Rétablir |
+| `Cmd/Ctrl + D` | Dupliquer la ligne courante ou la sélection |
+| `Cmd/Ctrl + Shift + K` | Supprimer la ligne courante / les lignes sélectionnées |
+| `Cmd/Ctrl + L` | Sélectionner la ligne courante |
+| `Alt + ↑ / ↓` | Déplacer la ou les lignes vers le haut / bas |
+| `Cmd/Ctrl + /` | Commenter / décommenter (`-- `) la ou les lignes |
+| `Cmd/Ctrl + Shift + U` / `Cmd/Ctrl + Alt + U` | Passer la sélection (ou tout) en majuscules / minuscules |
+| `Cmd/Ctrl + Shift + F` | Formater le SQL |
+| `Cmd/Ctrl + F` | Rechercher et remplacer |
+| `Cmd/Ctrl + S` | Enregistrer la structure / valider les modifications / exporter le SQL |
+| `Cmd/Ctrl + K` | Recherche rapide globale |
+| `Cmd/Ctrl + T` / `Cmd/Ctrl + W` | Nouvel onglet / Fermer l'onglet actif |
+| `Cmd/Ctrl + 1–9` | Changer d'onglet |
+| `Cmd/Ctrl + Shift + D` | Ajouter l'onglet courant aux favoris |
+| `Cmd/Ctrl + B` / `Cmd/Ctrl + R` / `Cmd/Ctrl + ,` | Afficher/masquer la barre latérale / Actualiser / Paramètres |
+| `Cmd/Ctrl + C` / `Shift + C` / `A` | Grille de résultats : Copier / Copier avec en-têtes / Tout sélectionner |
+
 ## Performances
 
-**Démarrage à froid, mémoire physique au repos, taille du DMG et CPU au repos** sont mesurés sur la version macOS arm64 (Apple Silicon, au repos sans connexion, via `footprint` et `/usr/bin/time -l`). Les autres lignes sont des valeurs de référence ; les PR avec vos propres mesures sont bienvenues.
+**Démarrage à froid, répartition mémoire (Moniteur d'activité / `vmmap`), taille du DMG et CPU au repos** sont mesurés sur la version macOS arm64 (Apple Silicon, macOS 15.6, fenêtre Retina 1280×800). Les autres lignes sont des valeurs de référence qui varient selon le matériel, le réseau et le volume de données ; les PR avec vos propres mesures sont bienvenues.
 
 | Critère | ControlDB | Note |
 | :--- | :--- | :--- |
 | Démarrage jusqu'à stabilisation | **0,85 s** | Mesuré 0,82–0,86 s, jusqu'au footprint stable |
-| Mémoire physique au repos | **80 Mio** | footprint 79–80 Mio ; pic RSS 130,3 Mio |
-| Mémoire avec plusieurs onglets | **132 Mo** | 3 connexions + 20 onglets de requêtes |
+| Mémoire physique (au repos) | **76,3 Mo** | `vmmap` `Physical footprint` 76,3 Mo (pic 102,0 Mo), 1 onglet après 10 min |
+| Tas Rust (`vmmap`) | **28,7 Mo** | `MALLOC` alloué 28,7 Mo (`DIRTY+SWAP` 34,2 Mo, frag. 16 % ; 18,1 Mo juste après démarrage) |
+| 9 onglets de requête vides | **102,4 Mo** | Éditeur `tree-sitter-sql` unique partagé, 7 threads |
+| 9 onglets × 1 000 lignes | **119,6 Mo** | 1 000 lignes × 15 colonnes par onglet (+17,2 Mo pour 9 000 lignes ≈ 1,9 Mo/1k lignes), 10 threads |
 | Taille du DMG | **18,9 Mo** | 19 813 716 o ; exécutable 54,5 Mio |
 | CPU au repos | **0,6 %** | Moyenne sur 14 s ; temps CPU au démarrage 0,20 s |
 | Métadonnées de 111 tables | **0,9 s** | Complétion des colonnes en arrière-plan |
@@ -149,8 +182,14 @@ Vingt onglets ouverts et trois connexions de production ne font presque pas tour
 | Génération de DDL incrémental | **< 2 ms** | Aperçu en direct dans le concepteur |
 | Inférence ER (100 tables) | **< 150 ms** | Clés étrangères + conventions de nommage |
 
+**Répartition de la mémoire (`vmmap -summary`, état stable après 10 min : `Physical footprint` = 76,3 Mo, pic 102,0 Mo ; `DIRTY` 9,4 Mo + `SWAPPED` 66,9 Mo) :**
 
-**ControlDB** s'affranchit de l'empreinte mémoire et de la lenteur de démarrage d'Electron / WebView. Propulsé par des pilotes Rust asynchrones et un rendu GPU via GPUI, il offre un poste de travail unifié, léger et fluide pour le développement et l'ingénierie des données.
+- **`MALLOC_*` (34,2 Mo / 28,7 Mo alloués, 44,8 %)** : toute la mémoire Rust de ControlDB (GPUI, runtime Tokio borné, pool de pilotes, éditeur `tree-sitter-sql`, métadonnées et état des onglets ; fragmentation 16 %).
+- **`IOSurface` (12,1 Mo, 15,9 %)** : canevas de fenêtre au repos (11 petites surfaces/récupérées ; en rendu actif, 4 surfaces Retina `CAMetalLayer` en triple tampon atteignent ~48,1 Mo).
+- **`IOAccelerator (graphics)` (10,2 Mo, 13,4 %)** et **`CG image` (8,4 Mo, 11,0 %)** : atlas de textures/tampons de sommets Metal et cache d'images.
+- **`CoreUI` / `CoreAnimation` / bibliothèques système, etc. (~11,4 Mo, 14,9 %)**.
+
+Aucune couche intermédiaire : les pilotes Rust asynchrones parlent directement à la base, GPUI compose l'interface sur GPU, tous les onglets partagent un seul éditeur `tree-sitter-sql`, les résultats sont partagés sans copie via `Arc` avec défilement virtuel, et les imports/exports passent en streaming sans WebView, GC ni IPC supplémentaire.
 
 ## Structure du projet
 
@@ -172,9 +211,9 @@ dbm/
     │       ├── main.rs                # Point d'entrée et initialisation de la fenêtre
     │       ├── i18n/                  # Moteur i18n JSON et chargement de packs personnalisés
     │       ├── runtime/               # Pont vers le runtime asynchrone Tokio
-    │       ├── services/              # Pool auto-reconnect, tunnel SSH, complétion SQL, dialogues natifs
+    │       ├── services/              # Client AI Agent, pool auto-reconnect, tunnel SSH, complétion SQL, dialogues natifs
     │       ├── state/                 # État de l'espace de travail et des requêtes
-    │       └── ui/                    # Modules UI (espace de travail, thèmes/fond d'écran, dump SQL, concepteur, etc.)
+    │       └── ui/                    # Modules UI (espace de travail, panneau latéral IA, thèmes/fond d'écran, dump SQL, concepteur, etc.)
     └── drivers/                       # Crates indépendants de pilotes de bases de données
         ├── dbm-mysql/                 # MySQL / Apache Doris
         ├── dbm-postgres/              # PostgreSQL / Hologres
@@ -185,15 +224,15 @@ dbm/
 
 ## Téléchargement
 
-Téléchargez directement les paquets précompilés **v0.2.0** ci-dessous, ou consultez [**Toutes les versions**](../../releases) pour l'historique et `SHA256SUMS.txt` :
+Téléchargez directement les paquets précompilés **v0.3.0** ci-dessous, ou consultez [**Toutes les versions**](../../releases) pour l'historique et `SHA256SUMS.txt` :
 
 | Plateforme | Lien direct | Remarques |
 | :--- | :--- | :--- |
-| **macOS (Apple Silicon)** | [`ControlDB-0.2.0-macos-aarch64.dmg`](../../releases/download/v0.2.0/ControlDB-0.2.0-macos-aarch64.dmg) | Puces Apple M ; si Gatekeeper bloque l'ouverture, exécutez `xattr -cr /Applications/ControlDB.app` |
-| **macOS (Intel)** | [`ControlDB-0.2.0-macos-x86_64.dmg`](../../releases/download/v0.2.0/ControlDB-0.2.0-macos-x86_64.dmg) | Mac Intel |
-| **Linux (Debian / Ubuntu)** | [`ControlDB-0.2.0-linux-amd64.deb`](../../releases/download/v0.2.0/ControlDB-0.2.0-linux-amd64.deb) | x86_64, installation via `sudo dpkg -i` |
-| **Linux (Portable)** | [`ControlDB-0.2.0-linux-x86_64.tar.gz`](../../releases/download/v0.2.0/ControlDB-0.2.0-linux-x86_64.tar.gz) | x86_64, extrayez puis lancez `./install.sh` ou `ControlDB` |
-| **Windows (x86_64)** | [`ControlDB-0.2.0-windows-x86_64.zip`](../../releases/download/v0.2.0/ControlDB-0.2.0-windows-x86_64.zip) | Version portable — extrayez et lancez `ControlDB.exe` |
+| **macOS (Apple Silicon)** | [`ControlDB-0.3.0-macos-aarch64.dmg`](../../releases/download/v0.3.0/ControlDB-0.3.0-macos-aarch64.dmg) | Puces Apple M ; si Gatekeeper bloque l'ouverture, exécutez `xattr -cr /Applications/ControlDB.app` |
+| **macOS (Intel)** | [`ControlDB-0.3.0-macos-x86_64.dmg`](../../releases/download/v0.3.0/ControlDB-0.3.0-macos-x86_64.dmg) | Mac Intel |
+| **Linux (Debian / Ubuntu)** | [`ControlDB-0.3.0-linux-amd64.deb`](../../releases/download/v0.3.0/ControlDB-0.3.0-linux-amd64.deb) | x86_64, installation via `sudo dpkg -i` |
+| **Linux (Portable)** | [`ControlDB-0.3.0-linux-x86_64.tar.gz`](../../releases/download/v0.3.0/ControlDB-0.3.0-linux-x86_64.tar.gz) | x86_64, extrayez puis lancez `./install.sh` ou `ControlDB` |
+| **Windows (x86_64)** | [`ControlDB-0.3.0-windows-x86_64.zip`](../../releases/download/v0.3.0/ControlDB-0.3.0-windows-x86_64.zip) | Version portable — extrayez et lancez `ControlDB.exe` |
 
 ## Démarrage rapide
 

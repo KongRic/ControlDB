@@ -73,67 +73,78 @@ impl DbmApp {
         }
     }
 
+    pub(crate) fn save_active_sql_editor_to_tab(&mut self, cx: &App) {
+        let active_id = self.active_tab_id;
+        let (text, cursor) = {
+            let ed = self.sql_editor.read(cx);
+            (ed.value().to_string(), ed.selected_range().end)
+        };
+        if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == active_id) {
+            tab.sql_text = text;
+            tab.sql_cursor = cursor;
+        }
+    }
+
+    pub(crate) fn load_sql_editor_from_tab(
+        &mut self,
+        tab_id: u64,
+        focus: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((sql_text, sql_cursor)) = self
+            .tabs
+            .iter()
+            .find(|t| t.id == tab_id)
+            .map(|t| (t.sql_text.clone(), t.sql_cursor))
+        else {
+            return;
+        };
+        let clamped = sql_cursor.min(sql_text.len());
+        let cursor = if sql_text.is_char_boundary(clamped) {
+            clamped
+        } else {
+            sql_text.len()
+        };
+        self.syncing_sql_editor = true;
+        self.sql_editor.update(cx, |ed, cx| {
+            ed.set_value(sql_text, window, cx);
+            ed.set_selected_range_with_direction(cursor..cursor, false, cx);
+            if focus {
+                ed.focus(window, cx);
+            }
+        });
+        self.syncing_sql_editor = false;
+        self.workspace.completions = None;
+    }
+
+    pub(crate) fn activate_tab(
+        &mut self,
+        tab_id: u64,
+        focus_editor: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.active_tab_id != tab_id && self.active_tab_id != 0 {
+            self.save_active_sql_editor_to_tab(cx);
+        }
+        self.active_tab_id = tab_id;
+        self.toolbar_dropdown = None;
+        self.workspace.completions = None;
+        self.load_sql_editor_from_tab(tab_id, focus_editor, window, cx);
+        self.sync_workspace_context_from_active_tab();
+    }
+
     pub(crate) fn create_tab(
         &mut self,
         title: String,
         kind: TabKind,
         initial_sql: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
     ) -> u64 {
         let tab_id = self.next_tab_id;
         self.next_tab_id += 1;
-
-        let show_line_numbers = self.settings.show_line_numbers;
-        let sql_editor = cx.new(|cx| {
-            EditorState::new(window, cx)
-                .language("sql")
-                .line_number(show_line_numbers)
-                .tab_size(TabSize {
-                    tab_size: 4,
-                    hard_tabs: false,
-                })
-                .default_value(initial_sql)
-        });
-
-        let _editor_subscription =
-            cx.subscribe(&sql_editor, move |this, editor, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Blur) {
-                    this.persist_session(cx);
-                    return;
-                }
-                if matches!(event, InputEvent::Change) && this.active_tab_id == tab_id {
-                    this.persist_session_throttled(cx);
-                    if !this.settings.autocomplete_enabled {
-                        this.workspace.completions = None;
-                        return;
-                    }
-                    let state = editor.read(cx);
-                    let sql = state.value();
-                    let caret = state.selected_range().end;
-                    this.workspace.completions = compute_completions(&sql, caret, &this.workspace);
-
-                    if let Some(target_db) =
-                        detect_qualifier_database(&sql, caret, &this.workspace)
-                        && let Some(conn_id) = this.workspace.active_connection_id.clone()
-                    {
-                        let key = (conn_id.clone(), target_db.clone());
-                        if !this.workspace.tables_by_db.contains_key(&key)
-                            && !this.workspace.loading_databases.contains(&key)
-                        {
-                            this.prefetch_database_tables_for_completion(conn_id, target_db, cx);
-                        }
-                    }
-
-                    cx.notify();
-                }
-            });
-
-        let _editor_observer = cx.observe(&sql_editor, move |this, _, cx| {
-            if this.active_tab_id == tab_id {
-                cx.notify();
-            }
-        });
 
         let (connection_id, database) = match &kind {
             TabKind::Table {
@@ -154,7 +165,8 @@ impl DbmApp {
             kind,
             connection_id,
             database,
-            sql_editor,
+            sql_text: initial_sql,
+            sql_cursor: 0,
             result_table: None,
             primary_keys: Vec::new(),
             result_sets: Vec::new(),
@@ -169,13 +181,14 @@ impl DbmApp {
             row_selection_anchor: None,
             col_selection_anchor: None,
             query_state: QueryExecutionState::Idle,
+            query_started_at: None,
+            sql_undo_stack: Vec::new(),
+            sql_redo_stack: Vec::new(),
             pagination: None,
             staged_sql: Vec::new(),
             designer: None,
             status_message: None,
             cancel_tx: None,
-            _editor_subscription,
-            _editor_observer,
         });
 
         tab_id
@@ -197,31 +210,23 @@ impl DbmApp {
         self.query_tab_counter += 1;
         let title = self.workspace.locale.query_tab_title(self.query_tab_counter);
         let tab_id = self.create_tab(title, TabKind::Query, String::new(), window, cx);
-        self.active_tab_id = tab_id;
-        self.toolbar_dropdown = None;
-        self.workspace.completions = None;
+        self.activate_tab(tab_id, true, window, cx);
         self.set_active_tab_context(conn_id, database);
         self.result_filter_input
             .update(cx, |inp, cx| inp.set_value("", window, cx));
-        if let Some(tab) = self.tabs.iter().find(|t| t.id == tab_id) {
-            tab.sql_editor.update(cx, |ed, cx| ed.focus(window, cx));
-        }
         self.persist_session(cx);
         cx.notify();
     }
 
     pub(crate) fn select_tab(&mut self, tab_id: u64, window: &mut Window, cx: &mut Context<Self>) {
         if self.active_tab_id != tab_id && self.tabs.iter().any(|t| t.id == tab_id) {
-            self.active_tab_id = tab_id;
-            self.toolbar_dropdown = None;
-            self.workspace.completions = None;
+            self.activate_tab(tab_id, false, window, cx);
             let filter_to_sync = self
                 .active_tab()
                 .map(|t| t.result_filter.clone())
                 .unwrap_or_default();
             self.result_filter_input
                 .update(cx, |inp, cx| inp.set_value(filter_to_sync, window, cx));
-            self.sync_workspace_context_from_active_tab();
             self.persist_session(cx);
             cx.notify();
         }
@@ -231,6 +236,7 @@ impl DbmApp {
         let Some(pos) = self.tabs.iter().position(|t| t.id == tab_id) else {
             return;
         };
+        let was_active = self.active_tab_id == tab_id;
         let mut removed = self.tabs.remove(pos);
         if let Some(tx) = removed.cancel_tx.take() {
             let _ = tx.send(());
@@ -239,13 +245,16 @@ impl DbmApp {
         self.workspace.completions = None;
 
         if self.tabs.is_empty() {
-            self.query_tab_counter += 1;
+            self.query_tab_counter = 1;
             let title = self.workspace.locale.query_tab_title(self.query_tab_counter);
             let new_id = self.create_tab(title, TabKind::Query, String::new(), window, cx);
             self.active_tab_id = new_id;
-        } else if self.active_tab_id == tab_id {
+            self.load_sql_editor_from_tab(new_id, true, window, cx);
+        } else if was_active {
             let next_idx = pos.min(self.tabs.len() - 1);
-            self.active_tab_id = self.tabs[next_idx].id;
+            let next_id = self.tabs[next_idx].id;
+            self.active_tab_id = next_id;
+            self.load_sql_editor_from_tab(next_id, false, window, cx);
         }
         self.sync_workspace_context_from_active_tab();
         let filter_to_sync = self
@@ -258,6 +267,316 @@ impl DbmApp {
         cx.notify();
     }
 
+    pub(crate) fn close_other_tabs(
+        &mut self,
+        keep_tab_id: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.tabs.iter().any(|t| t.id == keep_tab_id) {
+            return;
+        }
+        self.save_active_sql_editor_to_tab(cx);
+        let mut kept = Vec::new();
+        for mut tab in self.tabs.drain(..) {
+            if tab.id == keep_tab_id {
+                kept.push(tab);
+            } else if let Some(tx) = tab.cancel_tx.take() {
+                let _ = tx.send(());
+            }
+        }
+        self.tabs = kept;
+        self.toolbar_dropdown = None;
+        self.workspace.completions = None;
+        self.active_tab_id = keep_tab_id;
+        self.load_sql_editor_from_tab(keep_tab_id, false, window, cx);
+        self.sync_workspace_context_from_active_tab();
+        let filter_to_sync = self
+            .active_tab()
+            .map(|t| t.result_filter.clone())
+            .unwrap_or_default();
+        self.result_filter_input
+            .update(cx, |inp, cx| inp.set_value(filter_to_sync, window, cx));
+        self.persist_session(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn close_tabs_to_left(
+        &mut self,
+        tab_id: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(pos) = self.tabs.iter().position(|t| t.id == tab_id) else {
+            return;
+        };
+        if pos == 0 {
+            return;
+        }
+        let active_was_removed = self.tabs[..pos].iter().any(|t| t.id == self.active_tab_id);
+        if !active_was_removed {
+            self.save_active_sql_editor_to_tab(cx);
+        }
+        for mut removed in self.tabs.drain(..pos) {
+            if let Some(tx) = removed.cancel_tx.take() {
+                let _ = tx.send(());
+            }
+        }
+        self.toolbar_dropdown = None;
+        self.workspace.completions = None;
+        if active_was_removed {
+            self.active_tab_id = tab_id;
+            self.load_sql_editor_from_tab(tab_id, false, window, cx);
+            self.sync_workspace_context_from_active_tab();
+            let filter_to_sync = self
+                .active_tab()
+                .map(|t| t.result_filter.clone())
+                .unwrap_or_default();
+            self.result_filter_input
+                .update(cx, |inp, cx| inp.set_value(filter_to_sync, window, cx));
+        }
+        self.persist_session(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn close_tabs_to_right(
+        &mut self,
+        tab_id: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(pos) = self.tabs.iter().position(|t| t.id == tab_id) else {
+            return;
+        };
+        if pos + 1 >= self.tabs.len() {
+            return;
+        }
+        let active_was_removed = self.tabs[pos + 1..]
+            .iter()
+            .any(|t| t.id == self.active_tab_id);
+        if !active_was_removed {
+            self.save_active_sql_editor_to_tab(cx);
+        }
+        for mut removed in self.tabs.drain(pos + 1..) {
+            if let Some(tx) = removed.cancel_tx.take() {
+                let _ = tx.send(());
+            }
+        }
+        self.toolbar_dropdown = None;
+        self.workspace.completions = None;
+        if active_was_removed {
+            self.active_tab_id = tab_id;
+            self.load_sql_editor_from_tab(tab_id, false, window, cx);
+            self.sync_workspace_context_from_active_tab();
+            let filter_to_sync = self
+                .active_tab()
+                .map(|t| t.result_filter.clone())
+                .unwrap_or_default();
+            self.result_filter_input
+                .update(cx, |inp, cx| inp.set_value(filter_to_sync, window, cx));
+        }
+        self.persist_session(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn close_all_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for mut removed in self.tabs.drain(..) {
+            if let Some(tx) = removed.cancel_tx.take() {
+                let _ = tx.send(());
+            }
+        }
+        self.toolbar_dropdown = None;
+        self.workspace.completions = None;
+        self.query_tab_counter = 1;
+        let title = self.workspace.locale.query_tab_title(self.query_tab_counter);
+        let new_id = self.create_tab(title, TabKind::Query, String::new(), window, cx);
+        self.active_tab_id = new_id;
+        self.load_sql_editor_from_tab(new_id, true, window, cx);
+        self.sync_workspace_context_from_active_tab();
+        self.result_filter_input
+            .update(cx, |inp, cx| inp.set_value("", window, cx));
+        self.persist_session(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn open_tab_context_menu(
+        &mut self,
+        tab_id: u64,
+        position: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        self.sidebar_context_menu = None;
+        self.result_context_menu = None;
+        self.toolbar_dropdown = None;
+        self.open_top_menu = None;
+        self.tab_context_menu = Some(TabContextMenu { tab_id, position });
+        cx.notify();
+    }
+
+    pub(crate) fn close_tab_context_menu(&mut self, cx: &mut Context<Self>) {
+        if self.tab_context_menu.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    pub(super) fn render_tab_context_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let menu = self.tab_context_menu.clone()?;
+        let pos = self.tabs.iter().position(|t| t.id == menu.tab_id)?;
+        let tab = &self.tabs[pos];
+        let tab_id = tab.id;
+        let tab_title = tab.title.clone();
+        let is_query_tab = matches!(tab.kind, TabKind::Query);
+        let can_bookmark = !matches!(tab.kind, TabKind::Designer { .. });
+        let has_others = self.tabs.len() > 1;
+        let has_left = pos > 0;
+        let has_right = pos + 1 < self.tabs.len();
+        let locale = self.workspace.locale;
+
+        let card = div()
+            .id("tab-context-menu-card")
+            .absolute()
+            .left(menu.position.x)
+            .top(menu.position.y)
+            .w(px(200.))
+            .py_1()
+            .rounded(px(6.))
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().background)
+            .shadow_lg()
+            .flex()
+            .flex_col()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                cx.stop_propagation();
+            })
+            .child(ctx_menu_item(
+                "tab-ctx-rename",
+                locale.t("tab_ctx_rename"),
+                false,
+                cx,
+                cx.listener(move |this, _, window, cx| {
+                    this.tab_context_menu = None;
+                    let locale = this.workspace.locale;
+                    this.open_simple_prompt(
+                        SimplePromptKind::RenameTab { tab_id },
+                        locale.t("tab_ctx_rename"),
+                        locale.t("prompt_rename_tab"),
+                        tab_title.clone(),
+                        window,
+                        cx,
+                    );
+                }),
+            ))
+            .when(is_query_tab, |el| {
+                el.child(ctx_menu_item(
+                    "tab-ctx-save-sql",
+                    locale.t("tab_ctx_save_sql"),
+                    false,
+                    cx,
+                    cx.listener(move |this, _, window, cx| {
+                        this.tab_context_menu = None;
+                        if this.active_tab_id != tab_id {
+                            this.select_tab(tab_id, window, cx);
+                        }
+                        this.export_active_sql(cx);
+                    }),
+                ))
+            })
+            .when(can_bookmark, |el| {
+                el.child(ctx_menu_item(
+                    "tab-ctx-bookmark",
+                    locale.t("tab_ctx_bookmark"),
+                    false,
+                    cx,
+                    cx.listener(move |this, _, window, cx| {
+                        this.tab_context_menu = None;
+                        if this.active_tab_id != tab_id {
+                            this.select_tab(tab_id, window, cx);
+                        }
+                        this.bookmark_current_tab(cx);
+                    }),
+                ))
+            })
+            .child(div().my_1().h(px(1.)).bg(cx.theme().border))
+            .child(ctx_menu_item(
+                "tab-ctx-close",
+                locale.t("tab_ctx_close"),
+                false,
+                cx,
+                cx.listener(move |this, _, window, cx| {
+                    this.tab_context_menu = None;
+                    this.close_tab(tab_id, window, cx);
+                }),
+            ))
+            .when(has_others, |el| {
+                el.child(ctx_menu_item(
+                    "tab-ctx-close-others",
+                    locale.t("tab_ctx_close_others"),
+                    false,
+                    cx,
+                    cx.listener(move |this, _, window, cx| {
+                        this.tab_context_menu = None;
+                        this.close_other_tabs(tab_id, window, cx);
+                    }),
+                ))
+            })
+            .when(has_left, |el| {
+                el.child(ctx_menu_item(
+                    "tab-ctx-close-left",
+                    locale.t("tab_ctx_close_left"),
+                    false,
+                    cx,
+                    cx.listener(move |this, _, window, cx| {
+                        this.tab_context_menu = None;
+                        this.close_tabs_to_left(tab_id, window, cx);
+                    }),
+                ))
+            })
+            .when(has_right, |el| {
+                el.child(ctx_menu_item(
+                    "tab-ctx-close-right",
+                    locale.t("tab_ctx_close_right"),
+                    false,
+                    cx,
+                    cx.listener(move |this, _, window, cx| {
+                        this.tab_context_menu = None;
+                        this.close_tabs_to_right(tab_id, window, cx);
+                    }),
+                ))
+            })
+            .child(ctx_menu_item(
+                "tab-ctx-close-all",
+                locale.t("tab_ctx_close_all"),
+                true,
+                cx,
+                cx.listener(|this, _, window, cx| {
+                    this.tab_context_menu = None;
+                    this.close_all_tabs(window, cx);
+                }),
+            ));
+
+        Some(
+            div()
+                .id("tab-context-menu-backdrop")
+                .absolute()
+                .inset_0()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.close_tab_context_menu(cx);
+                    }),
+                )
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|this, _, _, cx| {
+                        this.close_tab_context_menu(cx);
+                    }),
+                )
+                .child(card)
+                .into_any_element(),
+        )
+    }
+
     pub(crate) fn cancel_active_query(&mut self, cx: &mut Context<Self>) {
         let locale = self.workspace.locale;
         let tab_id = self.active_tab_id;
@@ -266,11 +585,65 @@ impl DbmApp {
                 let _ = tx.send(());
             }
             tab.query_state = QueryExecutionState::Idle;
+            tab.query_started_at = None;
             let msg = locale.status_cancelled().to_string();
             tab.status_message = Some(msg.clone());
             self.workspace.status_message = Some(msg);
         }
         cx.notify();
+    }
+
+    pub(crate) fn jump_to_editor_line(
+        &mut self,
+        line_one_based: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let target_line = line_one_based.saturating_sub(1);
+        self.sql_editor.update(cx, |ed, cx| {
+            let text = ed.value().to_string();
+            let mut byte_offset = 0usize;
+            for (idx, line) in text.split('\n').enumerate() {
+                if idx == target_line {
+                    break;
+                }
+                byte_offset = (byte_offset + line.len() + 1).min(text.len());
+            }
+            let line_end = text[byte_offset..]
+                .find('\n')
+                .map(|i| byte_offset + i)
+                .unwrap_or(text.len());
+            let range = if byte_offset <= line_end
+                && text.is_char_boundary(byte_offset)
+                && text.is_char_boundary(line_end)
+            {
+                byte_offset..line_end
+            } else {
+                let clamped = byte_offset.min(text.len());
+                clamped..clamped
+            };
+            ed.set_selected_range_with_direction(range, false, cx);
+            ed.focus(window, cx);
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn select_explain_table_row(
+        &mut self,
+        row_index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let tab_id = self.active_tab_id;
+        let visual_row = self
+            .active_tab()
+            .and_then(|t| {
+                let (visual_rows, _) = self.tab_visual_order(t, cx);
+                visual_rows.iter().position(|&r| r == row_index)
+            });
+        if let Some(vr) = visual_row {
+            self.select_result_row_with_modifiers(tab_id, vr, row_index, false, false, window, cx);
+        }
     }
 
     pub(crate) fn select_result_set(
@@ -387,7 +760,7 @@ impl DbmApp {
             let updated_in_place = existing_table.update(cx, |table, cx| {
                 if table
                     .delegate_mut()
-                    .update_rows_in_place(&res, &filter, sort, col_tooltips.clone())
+                    .update_rows_in_place(Arc::clone(&res), &filter, sort, col_tooltips.clone())
                 {
                     table.delegate_mut().sync_selection(
                         selected_cell,
@@ -408,7 +781,7 @@ impl DbmApp {
         }
 
         let mut delegate = QueryResultDelegate::from_result(
-            &res,
+            res,
             &filter,
             sort,
             col_tooltips,
@@ -602,10 +975,10 @@ impl DbmApp {
         let Some(item) = matched.items.get(index) else {
             return;
         };
-        let Some(editor) = self.active_tab().map(|t| t.sql_editor.clone()) else {
+        if self.active_tab().is_none() {
             return;
-        };
-
+        }
+        let editor = self.sql_editor.clone();
         let current_sql = editor.read(cx).value().to_string();
         if matched.replace_start > current_sql.len()
             || matched.replace_end > current_sql.len()
@@ -655,8 +1028,8 @@ impl DbmApp {
                     this.workspace.tables_by_db.insert(key.clone(), tables);
                     this.persist_metadata_cache();
 
-                    if let Some(editor) = this.active_tab().map(|t| t.sql_editor.clone()) {
-                        let state = editor.read(cx);
+                    if this.active_tab().is_some() {
+                        let state = this.sql_editor.read(cx);
                         let sql = state.value();
                         let caret = state.selected_range().end;
                         this.workspace.completions =

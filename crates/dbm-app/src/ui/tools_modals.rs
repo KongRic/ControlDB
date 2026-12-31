@@ -3,7 +3,7 @@ use dbm_core::{
 };
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -1249,10 +1249,19 @@ impl DbmApp {
                                                     .gap_0p5()
                                                     .child(
                                                         div()
+                                                            .flex()
+                                                            .flex_row()
+                                                            .items_center()
+                                                            .gap_1()
                                                             .text_xs()
                                                             .font_weight(FontWeight::SEMIBOLD)
-                                                            .text_color(cx.theme().blue)
-                                                            .child(format!("▸ {} ({})", grp.prefix, grp.keys.len())),
+                                                            .text_color(cx.theme().foreground)
+                                                            .child(
+                                                                Icon::new(IconName::ChevronRight)
+                                                                    .size(px(11.))
+                                                                    .text_color(cx.theme().muted_foreground),
+                                                            )
+                                                            .child(format!("{} ({})", grp.prefix, grp.keys.len())),
                                                     )
                                                     .children(grp.keys.into_iter().enumerate().map(|(ki, k)| {
                                                         let is_sel = sel_k.as_deref() == Some(k.as_str());

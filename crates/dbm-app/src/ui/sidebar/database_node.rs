@@ -38,12 +38,21 @@ impl DbmApp {
             });
         }
 
-        let db_prefix = if db_loading {
-            "…"
-        } else if db_expanded {
-            "▾"
+        let db_indicator: AnyElement = if db_loading {
+            div()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child("…")
+                .into_any_element()
         } else {
-            "▸"
+            Icon::new(if db_expanded {
+                IconName::ChevronDown
+            } else {
+                IconName::ChevronRight
+            })
+            .size(px(12.))
+            .text_color(cx.theme().muted_foreground)
+            .into_any_element()
         };
 
         let cid_db_arrow = conn_id.clone();
@@ -121,7 +130,7 @@ impl DbmApp {
                                     );
                                 },
                             ))
-                            .child(db_prefix),
+                            .child(db_indicator),
                     )
                     .child(
                         div()
@@ -319,14 +328,14 @@ impl DbmApp {
                                             },
                                         ))
                                         .child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(cx.theme().muted_foreground)
-                                                .child(if schema_collapsed {
-                                                    "▸"
-                                                } else {
-                                                    "▾"
-                                                }),
+                                            Icon::new(if schema_collapsed {
+                                                IconName::ChevronRight
+                                            } else {
+                                                IconName::ChevronDown
+                                            })
+                                            .size(px(12.))
+                                            .flex_shrink_0()
+                                            .text_color(cx.theme().muted_foreground),
                                         )
                                         .child(
                                             div()
@@ -544,7 +553,15 @@ impl DbmApp {
                                                                 );
                                                             },
                                                         ))
-                                                        .child(if tbl_expanded { "▾" } else { "▸" }),
+                                                        .child(
+                                                            Icon::new(if tbl_expanded {
+                                                                IconName::ChevronDown
+                                                            } else {
+                                                                IconName::ChevronRight
+                                                            })
+                                                            .size(px(11.))
+                                                            .text_color(cx.theme().muted_foreground),
+                                                        ),
                                                 )
                                             })
                                             .child(
@@ -757,10 +774,14 @@ impl DbmApp {
                                                 );
                                             }))
                                             .child(
-                                                div()
-                                                    .text_xs()
-                                                    .text_color(cx.theme().muted_foreground)
-                                                    .child(if fexp { "▾" } else { "▸" }),
+                                                Icon::new(if fexp {
+                                                    IconName::ChevronDown
+                                                } else {
+                                                    IconName::ChevronRight
+                                                })
+                                                .size(px(11.))
+                                                .flex_shrink_0()
+                                                .text_color(cx.theme().muted_foreground),
                                             )
                                             .child(
                                                 div()

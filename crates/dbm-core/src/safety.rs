@@ -22,6 +22,275 @@ impl SqlRisk {
     }
 }
 
+/// Strict rejection reason returned by [`validate_agent_readonly_sql`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AgentSqlViolation {
+    Empty,
+    MultipleStatements,
+    ConditionalComment,
+    DisallowedVerb { verb: String },
+    ForbiddenKeyword { keyword: String },
+    ForbiddenClause { clause: &'static str },
+}
+
+impl std::fmt::Display for AgentSqlViolation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            AgentSqlViolation::Empty => write!(f, "SQL statement is empty"),
+            AgentSqlViolation::MultipleStatements => {
+                write!(f, "multiple statements are not allowed for agent execution")
+            }
+            AgentSqlViolation::ConditionalComment => {
+                write!(f, "executable conditional comments (/*!) are not allowed")
+            }
+            AgentSqlViolation::DisallowedVerb { verb } => {
+                write!(f, "statement verb '{verb}' is not in the read-only allowlist")
+            }
+            AgentSqlViolation::ForbiddenKeyword { keyword } => {
+                write!(f, "forbidden keyword '{keyword}' detected in agent SQL")
+            }
+            AgentSqlViolation::ForbiddenClause { clause } => {
+                write!(f, "forbidden clause '{clause}' detected in agent SQL")
+            }
+        }
+    }
+}
+
+impl std::error::Error for AgentSqlViolation {}
+
+/// Strict read-only allowlist validator for AI-generated SQL / Redis commands.
+///
+/// Enforces:
+/// 1. Exactly one non-empty statement (blocks `;`-chained injection).
+/// 2. No MySQL executable conditional comments (`/*!`).
+/// 3. Leading verb must be in the strict read-only allowlist.
+/// 4. No write, DDL, permission, procedural, session-mutating, or DoS keywords anywhere.
+/// 5. No file-export or locking clauses (`INTO OUTFILE`, `INTO DUMPFILE`, `FOR UPDATE`, `FOR SHARE`, `LOCK IN`).
+pub fn validate_agent_readonly_sql(input: &str) -> Result<(), AgentSqlViolation> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return Err(AgentSqlViolation::Empty);
+    }
+
+    if has_conditional_comment(trimmed) {
+        return Err(AgentSqlViolation::ConditionalComment);
+    }
+
+    let stmts = split_sql_statements(trimmed);
+    let stmt = match stmts.as_slice() {
+        [] => return Err(AgentSqlViolation::Empty),
+        [only] => only.trim(),
+        _ => return Err(AgentSqlViolation::MultipleStatements),
+    };
+    if stmt.is_empty() {
+        return Err(AgentSqlViolation::Empty);
+    }
+
+    let tokens = scan_significant_words(stmt);
+    let Some(first) = tokens.first() else {
+        return Err(AgentSqlViolation::Empty);
+    };
+    let first_upper = first.to_ascii_uppercase();
+
+    if !is_agent_allowed_verb(&first_upper) {
+        return Err(AgentSqlViolation::DisallowedVerb { verb: first_upper });
+    }
+
+    let upper_tokens: Vec<String> = tokens.iter().map(|t| t.to_ascii_uppercase()).collect();
+
+    for tok in &upper_tokens {
+        if is_agent_forbidden_keyword(tok) {
+            return Err(AgentSqlViolation::ForbiddenKeyword {
+                keyword: tok.clone(),
+            });
+        }
+    }
+
+    for pair in upper_tokens.windows(2) {
+        match (pair[0].as_str(), pair[1].as_str()) {
+            ("INTO", "OUTFILE") => {
+                return Err(AgentSqlViolation::ForbiddenClause {
+                    clause: "INTO OUTFILE",
+                });
+            }
+            ("INTO", "DUMPFILE") => {
+                return Err(AgentSqlViolation::ForbiddenClause {
+                    clause: "INTO DUMPFILE",
+                });
+            }
+            ("FOR", "UPDATE") => {
+                return Err(AgentSqlViolation::ForbiddenClause {
+                    clause: "FOR UPDATE",
+                });
+            }
+            ("FOR", "SHARE") => {
+                return Err(AgentSqlViolation::ForbiddenClause {
+                    clause: "FOR SHARE",
+                });
+            }
+            ("LOCK", "IN") => {
+                return Err(AgentSqlViolation::ForbiddenClause { clause: "LOCK IN" });
+            }
+            _ => {}
+        }
+    }
+
+    Ok(())
+}
+
+fn is_agent_allowed_verb(verb_upper: &str) -> bool {
+    matches!(
+        verb_upper,
+        // SQL read-only
+        "SELECT"
+            | "WITH"
+            | "EXPLAIN"
+            | "SHOW"
+            | "DESCRIBE"
+            | "DESC"
+            | "VALUES"
+            // Redis read-only
+            | "GET"
+            | "MGET"
+            | "EXISTS"
+            | "TYPE"
+            | "TTL"
+            | "PTTL"
+            | "STRLEN"
+            | "HGET"
+            | "HMGET"
+            | "HGETALL"
+            | "HKEYS"
+            | "HVALS"
+            | "HLEN"
+            | "HEXISTS"
+            | "LRANGE"
+            | "LLEN"
+            | "LINDEX"
+            | "SMEMBERS"
+            | "SCARD"
+            | "SISMEMBER"
+            | "ZRANGE"
+            | "ZREVRANGE"
+            | "ZRANGEBYSCORE"
+            | "ZCARD"
+            | "ZSCORE"
+            | "ZRANK"
+            | "ZCOUNT"
+            | "SCAN"
+            | "HSCAN"
+            | "SSCAN"
+            | "ZSCAN"
+            | "INFO"
+            | "DBSIZE"
+            | "PING"
+            | "TIME"
+            | "MEMORY"
+            | "OBJECT"
+    )
+}
+
+fn is_agent_forbidden_keyword(tok_upper: &str) -> bool {
+    matches!(
+        tok_upper,
+        "INSERT"
+            | "UPDATE"
+            | "DELETE"
+            | "REPLACE"
+            | "MERGE"
+            | "UPSERT"
+            | "DROP"
+            | "TRUNCATE"
+            | "ALTER"
+            | "CREATE"
+            | "RENAME"
+            | "GRANT"
+            | "REVOKE"
+            | "CALL"
+            | "EXEC"
+            | "EXECUTE"
+            | "DO"
+            | "SET"
+            | "COPY"
+            | "VACUUM"
+            | "REINDEX"
+            | "ATTACH"
+            | "DETACH"
+            | "PRAGMA"
+            | "EVAL"
+            | "EVALSHA"
+            | "CONFIG"
+            | "FLUSHDB"
+            | "FLUSHALL"
+            | "DEL"
+            | "UNLINK"
+            | "KEYS"
+            | "KILL"
+            | "SHUTDOWN"
+            | "LOAD_FILE"
+            | "BENCHMARK"
+            | "SLEEP"
+            | "PG_SLEEP"
+            | "PG_TERMINATE_BACKEND"
+            | "PG_CANCEL_BACKEND"
+    )
+}
+
+/// Returns true if the SQL contains an unquoted MySQL conditional comment (`/*!`).
+fn has_conditional_comment(sql: &str) -> bool {
+    let bytes = sql.as_bytes();
+    let len = bytes.len();
+    let mut i = 0usize;
+
+    while i < len {
+        let b = bytes[i];
+        // Line comment --
+        if b == b'-' && i + 1 < len && bytes[i + 1] == b'-' {
+            i += 2;
+            while i < len && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        // Quoted literal or identifier
+        if b == b'\'' || b == b'"' || b == b'`' {
+            let q = b;
+            i += 1;
+            while i < len {
+                if bytes[i] == b'\\' && q != b'`' {
+                    i = (i + 2).min(len);
+                    continue;
+                }
+                if bytes[i] == q {
+                    if i + 1 < len && bytes[i + 1] == q {
+                        i += 2;
+                        continue;
+                    }
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            continue;
+        }
+        // Block comment: flag executable /*! comments
+        if b == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
+            if i + 2 < len && bytes[i + 2] == b'!' {
+                return true;
+            }
+            i += 2;
+            while i + 1 < len && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i = (i + 2).min(len);
+            continue;
+        }
+        i += 1;
+    }
+
+    false
+}
+
 /// Analyze one or more SQL/Redis statements for read-only violations and destructive operations.
 pub fn analyze_sql_risk(input: &str, read_only: bool) -> SqlRisk {
     let stmts = split_sql_statements(input);
@@ -367,6 +636,84 @@ mod tests {
         assert_eq!(
             analyze_sql_risk("UPDATE users SET note = 'WHERE id = 1';", false),
             SqlRisk::UpdateWithoutWhere
+        );
+    }
+
+    #[test]
+    fn agent_readonly_allows_safe_queries_and_redis_reads() {
+        assert_eq!(
+            validate_agent_readonly_sql("SELECT id, name, created_at, updated_at, deleted_at FROM users WHERE status = 1 LIMIT 50;"),
+            Ok(())
+        );
+        assert_eq!(
+            validate_agent_readonly_sql("WITH top_users AS (SELECT id FROM orders GROUP BY id) SELECT * FROM top_users;"),
+            Ok(())
+        );
+        assert_eq!(validate_agent_readonly_sql("EXPLAIN SELECT * FROM users;"), Ok(()));
+        assert_eq!(validate_agent_readonly_sql("SHOW TABLES;"), Ok(()));
+        assert_eq!(validate_agent_readonly_sql("DESCRIBE users;"), Ok(()));
+        assert_eq!(validate_agent_readonly_sql("GET user:100"), Ok(()));
+        assert_eq!(validate_agent_readonly_sql("HGETALL session:abc"), Ok(()));
+    }
+
+    #[test]
+    fn agent_readonly_rejects_multi_statement_comments_and_dangers() {
+        assert_eq!(validate_agent_readonly_sql("   "), Err(AgentSqlViolation::Empty));
+        assert_eq!(
+            validate_agent_readonly_sql("SELECT 1; DROP TABLE users;"),
+            Err(AgentSqlViolation::MultipleStatements)
+        );
+        assert_eq!(
+            validate_agent_readonly_sql("SELECT /*!50000 1 */;"),
+            Err(AgentSqlViolation::ConditionalComment)
+        );
+        assert_eq!(
+            validate_agent_readonly_sql("DROP TABLE users;"),
+            Err(AgentSqlViolation::DisallowedVerb {
+                verb: "DROP".to_string()
+            })
+        );
+        assert_eq!(
+            validate_agent_readonly_sql("CALL dangerous_proc();"),
+            Err(AgentSqlViolation::DisallowedVerb {
+                verb: "CALL".to_string()
+            })
+        );
+        assert_eq!(
+            validate_agent_readonly_sql("WITH x AS (DELETE FROM users RETURNING id) SELECT * FROM x;"),
+            Err(AgentSqlViolation::ForbiddenKeyword {
+                keyword: "DELETE".to_string()
+            })
+        );
+        assert_eq!(
+            validate_agent_readonly_sql("EXPLAIN ANALYZE DELETE FROM users WHERE id = 1;"),
+            Err(AgentSqlViolation::ForbiddenKeyword {
+                keyword: "DELETE".to_string()
+            })
+        );
+        assert_eq!(
+            validate_agent_readonly_sql("SELECT * FROM users INTO OUTFILE '/tmp/dump.csv';"),
+            Err(AgentSqlViolation::ForbiddenClause {
+                clause: "INTO OUTFILE"
+            })
+        );
+        assert_eq!(
+            validate_agent_readonly_sql("SELECT * FROM users FOR UPDATE;"),
+            Err(AgentSqlViolation::ForbiddenClause {
+                clause: "FOR UPDATE"
+            })
+        );
+        assert_eq!(
+            validate_agent_readonly_sql("SELECT BENCHMARK(1000000, MD5('x'));"),
+            Err(AgentSqlViolation::ForbiddenKeyword {
+                keyword: "BENCHMARK".to_string()
+            })
+        );
+        assert_eq!(
+            validate_agent_readonly_sql("KEYS *"),
+            Err(AgentSqlViolation::DisallowedVerb {
+                verb: "KEYS".to_string()
+            })
         );
     }
 }

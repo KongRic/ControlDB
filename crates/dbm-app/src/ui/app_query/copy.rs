@@ -471,4 +471,93 @@ impl DbmApp {
         cx.write_to_clipboard(ClipboardItem::new_string(stmts.join("\n")));
         self.set_copy_status(tab_id, locale.status_copied().to_string(), cx);
     }
+
+    pub(crate) fn copy_cell_where_clause(
+        &mut self,
+        row_ix: usize,
+        col_ix: usize,
+        cx: &mut Context<Self>,
+    ) {
+        let locale = self.workspace.locale;
+        let Some(tab) = self.active_tab() else {
+            return;
+        };
+        let tab_id = tab.id;
+        let QueryExecutionState::Success(result) = &tab.query_state else {
+            return;
+        };
+        let Some(col) = result.columns.get(col_ix) else {
+            return;
+        };
+        let Some(cell) = result.rows.get(row_ix).and_then(|r| r.get(col_ix)) else {
+            return;
+        };
+        let kind = self
+            .workspace
+            .active_connection()
+            .map(|c| c.kind)
+            .unwrap_or(DatabaseKind::MySql);
+        let col_ident = kind.quote_ident(&col.name);
+        let lit = sql_literal_from_cell(cell);
+        let clause = if lit == "NULL" {
+            format!("{col_ident} IS NULL")
+        } else {
+            format!("{col_ident} = {lit}")
+        };
+        let col_name = col.name.clone();
+        cx.write_to_clipboard(ClipboardItem::new_string(clause));
+        let msg = locale.tf("status_copy_where", &[("col", &col_name)]);
+        self.set_copy_status(tab_id, msg, cx);
+    }
+
+    pub(crate) fn copy_column_in_list(&mut self, orig_col: usize, cx: &mut Context<Self>) {
+        let locale = self.workspace.locale;
+        let Some(tab) = self.active_tab() else {
+            return;
+        };
+        let tab_id = tab.id;
+        let (visual_rows, _) = self.tab_visual_order(tab, cx);
+        let selected_rows = tab.selected_rows.clone();
+        let QueryExecutionState::Success(result) = &tab.query_state else {
+            return;
+        };
+        let Some(col) = result.columns.get(orig_col) else {
+            return;
+        };
+        let kind = self
+            .workspace
+            .active_connection()
+            .map(|c| c.kind)
+            .unwrap_or(DatabaseKind::MySql);
+        let col_ident = kind.quote_ident(&col.name);
+        let col_name = col.name.clone();
+
+        let target_rows: Vec<usize> = if !selected_rows.is_empty() {
+            visual_rows
+                .into_iter()
+                .filter(|r| selected_rows.contains(r))
+                .collect()
+        } else {
+            visual_rows
+        };
+
+        let mut seen = HashSet::new();
+        let mut vals = Vec::new();
+        for r_ix in target_rows {
+            if let Some(cell) = result.rows.get(r_ix).and_then(|r| r.get(orig_col)) {
+                let lit = sql_literal_from_cell(cell);
+                if lit != "NULL" && seen.insert(lit.clone()) {
+                    vals.push(lit);
+                }
+            }
+        }
+        if vals.is_empty() {
+            return;
+        }
+        let count_s = vals.len().to_string();
+        let clause = format!("{col_ident} IN ({})", vals.join(", "));
+        cx.write_to_clipboard(ClipboardItem::new_string(clause));
+        let msg = locale.tf("status_copy_in_list", &[("col", &col_name), ("count", &count_s)]);
+        self.set_copy_status(tab_id, msg, cx);
+    }
 }

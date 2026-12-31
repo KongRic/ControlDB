@@ -9,6 +9,9 @@ static TOKIO_RUNTIME: OnceLock<Runtime> = OnceLock::new();
 fn global_runtime() -> &'static Runtime {
     TOKIO_RUNTIME.get_or_init(|| {
         Builder::new_multi_thread()
+            .worker_threads(2)
+            .max_blocking_threads(4)
+            .thread_stack_size(1024 * 1024)
             .enable_all()
             .thread_name("dbm-tokio")
             .build()
@@ -30,4 +33,12 @@ where
     });
     rx.await
         .expect("Tokio background task dropped before sending result")
+}
+
+/// Spawn a fire-and-forget Tokio-dependent future directly onto the background runtime.
+pub fn spawn_tokio_detached<F>(future: F)
+where
+    F: Future<Output = ()> + Send + 'static,
+{
+    global_runtime().spawn(future);
 }

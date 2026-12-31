@@ -57,16 +57,41 @@ pub struct ImportReport {
     pub total: usize,
 }
 
+#[derive(Debug, Deserialize)]
+struct LanguagePackMetaOnly {
+    meta: LanguagePackMeta,
+}
+
 struct RegistryEntry {
-    builtin_pack: Option<LanguagePack>,
-    active_pack: LanguagePack,
+    builtin_json: Option<&'static str>,
+    meta: LanguagePackMeta,
+    /// Lazily materialized translation table; built-in packs stay `None` until first accessed.
+    strings: Option<HashMap<String, String>>,
     is_external: bool,
     is_override: bool,
     removed: bool,
 }
 
+impl RegistryEntry {
+    fn ensure_loaded(&mut self) -> &HashMap<String, String> {
+        if self.strings.is_none() {
+            let parsed = self
+                .builtin_json
+                .map(|raw| {
+                    serde_json::from_str::<LanguagePack>(raw)
+                        .expect("built-in locale JSON must be valid")
+                        .strings
+                })
+                .unwrap_or_default();
+            self.strings = Some(parsed);
+        }
+        self.strings.as_ref().unwrap()
+    }
+}
+
 struct I18nRegistry {
     entries: Vec<RegistryEntry>,
+    base_key_count: Option<usize>,
 }
 
 const BUILTIN_PACK_JSONS: &[&str] = &[
@@ -94,19 +119,23 @@ pub fn external_locales_dir() -> Option<PathBuf> {
 impl I18nRegistry {
     fn load() -> Self {
         let mut entries = Vec::with_capacity(BUILTIN_PACK_JSONS.len());
-        for raw in BUILTIN_PACK_JSONS {
-            let pack: LanguagePack =
-                serde_json::from_str(raw).expect("built-in locale JSON must be valid");
+        for &raw in BUILTIN_PACK_JSONS {
+            let header: LanguagePackMetaOnly =
+                serde_json::from_str(raw).expect("built-in locale JSON meta must be valid");
             entries.push(RegistryEntry {
-                builtin_pack: Some(pack.clone()),
-                active_pack: pack,
+                builtin_json: Some(raw),
+                meta: header.meta,
+                strings: None,
                 is_external: false,
                 is_override: false,
                 removed: false,
             });
         }
 
-        let mut reg = Self { entries };
+        let mut reg = Self {
+            entries,
+            base_key_count: None,
+        };
         reg.load_external_dir();
         reg
     }
@@ -139,22 +168,25 @@ impl I18nRegistry {
             .entries
             .iter_mut()
             .enumerate()
-            .find(|(_, e)| e.active_pack.meta.code.eq_ignore_ascii_case(&pack.meta.code))
+            .find(|(_, e)| e.meta.code.eq_ignore_ascii_case(&pack.meta.code))
         {
-            if let Some(builtin) = &entry.builtin_pack {
+            if let Some(raw) = entry.builtin_json {
                 // Merge external strings on top of built-in strings for partial overrides
-                let mut merged = builtin.clone();
-                merged.meta = pack.meta;
+                let mut merged = serde_json::from_str::<LanguagePack>(raw)
+                    .expect("built-in locale JSON must be valid")
+                    .strings;
                 for (k, v) in pack.strings {
                     if !v.trim().is_empty() {
-                        merged.strings.insert(k, v);
+                        merged.insert(k, v);
                     }
                 }
-                entry.active_pack = merged;
+                entry.meta = pack.meta;
+                entry.strings = Some(merged);
                 entry.is_override = true;
                 entry.removed = false;
             } else {
-                entry.active_pack = pack;
+                entry.meta = pack.meta;
+                entry.strings = Some(pack.strings);
                 entry.is_external = true;
                 entry.removed = false;
             }
@@ -163,8 +195,9 @@ impl I18nRegistry {
 
         let idx = self.entries.len();
         self.entries.push(RegistryEntry {
-            builtin_pack: None,
-            active_pack: pack,
+            builtin_json: None,
+            meta: pack.meta,
+            strings: Some(pack.strings),
             is_external: true,
             is_override: false,
             removed: false,
@@ -200,7 +233,7 @@ pub(super) fn locale_from_code(code: &str) -> Locale {
         .entries
         .iter()
         .enumerate()
-        .find(|(_, e)| !e.removed && e.active_pack.meta.code.eq_ignore_ascii_case(trimmed))
+        .find(|(_, e)| !e.removed && e.meta.code.eq_ignore_ascii_case(trimmed))
     {
         return Locale(idx);
     }
@@ -212,7 +245,7 @@ pub(super) fn code_of(locale: Locale) -> String {
     reg.entries
         .get(locale.0)
         .filter(|e| !e.removed)
-        .map(|e| e.active_pack.meta.code.clone())
+        .map(|e| e.meta.code.clone())
         .unwrap_or_else(|| "zh-CN".to_string())
 }
 
@@ -221,7 +254,7 @@ pub(super) fn native_name_of(locale: Locale) -> String {
     reg.entries
         .get(locale.0)
         .filter(|e| !e.removed)
-        .map(|e| e.active_pack.meta.name.clone())
+        .map(|e| e.meta.name.clone())
         .unwrap_or_else(|| "简体中文".to_string())
 }
 
@@ -230,7 +263,7 @@ pub(super) fn is_rtl(locale: Locale) -> bool {
     reg.entries
         .get(locale.0)
         .filter(|e| !e.removed)
-        .is_some_and(|e| e.active_pack.meta.direction.eq_ignore_ascii_case("rtl"))
+        .is_some_and(|e| e.meta.direction.eq_ignore_ascii_case("rtl"))
 }
 
 pub(super) fn next_locale(locale: Locale) -> Locale {
@@ -250,29 +283,44 @@ pub(super) fn next_locale(locale: Locale) -> Locale {
 }
 
 pub fn available_locales() -> Vec<LanguagePackInfo> {
-    let reg = registry().read().unwrap();
-    let base_keys = &reg.entries[Locale::EnUs.0].active_pack.strings;
-    let total = base_keys.len();
+    let mut reg = registry().write().unwrap();
+    let total = if let Some(count) = reg.base_key_count {
+        count
+    } else {
+        let count = reg.entries[Locale::EnUs.0].ensure_loaded().len();
+        reg.base_key_count = Some(count);
+        count
+    };
+
+    let has_external_or_override = reg
+        .entries
+        .iter()
+        .any(|e| !e.removed && (e.is_external || e.is_override));
+    if has_external_or_override {
+        reg.entries[Locale::EnUs.0].ensure_loaded();
+    }
+
+    let base_keys = reg.entries[Locale::EnUs.0].strings.as_ref();
     reg.entries
         .iter()
         .enumerate()
         .filter(|(_, e)| !e.removed)
         .map(|(idx, e)| {
-            let covered = base_keys
-                .keys()
-                .filter(|k| {
-                    e.active_pack
-                        .strings
-                        .get(*k)
-                        .is_some_and(|v| !v.trim().is_empty())
-                })
-                .count();
+            let covered = if !e.is_external && !e.is_override {
+                total
+            } else if let (Some(base), Some(strings)) = (base_keys, e.strings.as_ref()) {
+                base.keys()
+                    .filter(|k| strings.get(*k).is_some_and(|v| !v.trim().is_empty()))
+                    .count()
+            } else {
+                0
+            };
             LanguagePackInfo {
                 locale: Locale(idx),
-                code: e.active_pack.meta.code.clone(),
-                name: e.active_pack.meta.name.clone(),
-                english_name: e.active_pack.meta.english_name.clone(),
-                direction: e.active_pack.meta.direction.clone(),
+                code: e.meta.code.clone(),
+                name: e.meta.name.clone(),
+                english_name: e.meta.english_name.clone(),
+                direction: e.meta.direction.clone(),
                 is_external: e.is_external,
                 is_override: e.is_override,
                 covered,
@@ -283,19 +331,55 @@ pub fn available_locales() -> Vec<LanguagePackInfo> {
 }
 
 pub(super) fn lookup(locale: Locale, key: &str) -> String {
-    let reg = registry().read().unwrap();
-    if let Some(entry) = reg.entries.get(locale.0)
-        && !entry.removed
-        && let Some(val) = entry.active_pack.strings.get(key)
-        && !val.is_empty()
+    // Fast path: read lock when the requested locale is already materialized.
     {
-        return val.clone();
+        let reg = registry().read().unwrap();
+        let locale_ready = reg
+            .entries
+            .get(locale.0)
+            .is_none_or(|e| e.removed || e.strings.is_some());
+        if locale_ready {
+            if let Some(entry) = reg.entries.get(locale.0)
+                && !entry.removed
+                && let Some(strings) = &entry.strings
+                && let Some(val) = strings.get(key)
+                && !val.is_empty()
+            {
+                return val.clone();
+            }
+            let en_ready = reg
+                .entries
+                .get(Locale::EnUs.0)
+                .is_none_or(|e| e.strings.is_some());
+            if en_ready {
+                if let Some(en) = reg.entries.get(Locale::EnUs.0)
+                    && let Some(strings) = &en.strings
+                    && let Some(val) = strings.get(key)
+                {
+                    return val.clone();
+                }
+                return key.to_string();
+            }
+        }
     }
-    // Fallback to built-in en-US
-    if let Some(en) = reg.entries.get(Locale::EnUs.0)
-        && let Some(val) = en.active_pack.strings.get(key)
+
+    // Slow path: lazily materialize the requested (or fallback en-US) locale once.
+    let mut reg = registry().write().unwrap();
+    if let Some(entry) = reg.entries.get_mut(locale.0)
+        && !entry.removed
     {
-        return val.clone();
+        let strings = entry.ensure_loaded();
+        if let Some(val) = strings.get(key)
+            && !val.is_empty()
+        {
+            return val.clone();
+        }
+    }
+    if let Some(en) = reg.entries.get_mut(Locale::EnUs.0) {
+        let strings = en.ensure_loaded();
+        if let Some(val) = strings.get(key) {
+            return val.clone();
+        }
     }
     key.to_string()
 }
@@ -319,13 +403,14 @@ pub fn import_external_pack_from_path(src: &Path) -> Result<ImportReport, String
     validate_pack(&pack)?;
 
     let (covered, total) = {
-        let reg = registry().read().unwrap();
-        let base = &reg.entries[Locale::EnUs.0].active_pack.strings;
+        let mut reg = registry().write().unwrap();
+        let base = reg.entries[Locale::EnUs.0].ensure_loaded();
         let total = base.len();
         let covered = base
             .keys()
             .filter(|k| pack.strings.get(*k).is_some_and(|v| !v.trim().is_empty()))
             .count();
+        reg.base_key_count = Some(total);
         (covered, total)
     };
 
@@ -366,17 +451,21 @@ pub fn remove_external_pack(code: &str) -> Result<String, String> {
     let Some(entry) = reg
         .entries
         .iter_mut()
-        .find(|e| e.active_pack.meta.code.eq_ignore_ascii_case(code))
+        .find(|e| e.meta.code.eq_ignore_ascii_case(code))
     else {
         return Err(format!("Language pack '{code}' not found."));
     };
 
-    let removed_name = entry.active_pack.meta.name.clone();
-    if let Some(builtin) = entry.builtin_pack.clone() {
-        entry.active_pack = builtin;
+    let removed_name = entry.meta.name.clone();
+    if let Some(raw) = entry.builtin_json {
+        let header: LanguagePackMetaOnly =
+            serde_json::from_str(raw).expect("built-in locale JSON meta must be valid");
+        entry.meta = header.meta;
+        entry.strings = None;
         entry.is_override = false;
     } else {
         entry.removed = true;
+        entry.strings = None;
     }
     Ok(removed_name)
 }
@@ -395,19 +484,23 @@ pub fn export_template_to_downloads(locale: Locale) -> Result<PathBuf, String> {
     }
 
     let (code, export_pack) = {
-        let reg = registry().read().unwrap();
-        let en_strings = &reg.entries[Locale::EnUs.0].active_pack.strings;
-        let active = reg
+        let mut reg = registry().write().unwrap();
+        let target_idx = reg
             .entries
             .get(locale.0)
             .filter(|e| !e.removed)
-            .unwrap_or(&reg.entries[Locale::EnUs.0]);
+            .map(|_| locale.0)
+            .unwrap_or(Locale::EnUs.0);
+        reg.entries[Locale::EnUs.0].ensure_loaded();
+        reg.entries[target_idx].ensure_loaded();
+
+        let en_strings = reg.entries[Locale::EnUs.0].strings.as_ref().unwrap();
+        let active = &reg.entries[target_idx];
+        let active_strings = active.strings.as_ref().unwrap();
 
         let mut merged = BTreeMap::new();
         for (k, v) in en_strings {
-            let val = active
-                .active_pack
-                .strings
+            let val = active_strings
                 .get(k)
                 .filter(|s| !s.is_empty())
                 .cloned()
@@ -415,9 +508,9 @@ pub fn export_template_to_downloads(locale: Locale) -> Result<PathBuf, String> {
             merged.insert(k.clone(), val);
         }
         (
-            active.active_pack.meta.code.clone(),
+            active.meta.code.clone(),
             ExportPack {
-                meta: active.active_pack.meta.clone(),
+                meta: active.meta.clone(),
                 strings: merged,
             },
         )

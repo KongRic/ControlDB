@@ -35,12 +35,13 @@ impl DbmApp {
             return;
         };
         let tab_id = tab.id;
-        let editor = tab.sql_editor.clone();
+        let editor = self.sql_editor.clone();
         let raw = editor.read(cx).value().to_string();
         if raw.trim().is_empty() {
             return;
         }
         let formatted = format_sql(&raw);
+        self.push_sql_undo_snapshot(cx);
         editor.update(cx, |ed, cx| {
             ed.set_value(formatted, window, cx);
             ed.focus(window, cx);
@@ -75,7 +76,7 @@ impl DbmApp {
 
         let title = format!("{table} · DDL");
         let tab_id = self.create_tab(title, TabKind::Query, sql.clone(), window, cx);
-        self.active_tab_id = tab_id;
+        self.activate_tab(tab_id, false, window, cx);
         self.execute_sql_page(tab_id, sql, Some(database), 1, DEFAULT_PAGE_SIZE, window, cx);
     }
 
@@ -132,10 +133,7 @@ impl DbmApp {
 
         let title = format!("INSERT · {table}");
         let tab_id = self.create_tab(title, TabKind::Query, sql, window, cx);
-        self.active_tab_id = tab_id;
-        if let Some(new_tab) = self.tabs.iter().find(|t| t.id == tab_id) {
-            new_tab.sql_editor.update(cx, |ed, cx| ed.focus(window, cx));
-        }
+        self.activate_tab(tab_id, true, window, cx);
         cx.notify();
     }
 

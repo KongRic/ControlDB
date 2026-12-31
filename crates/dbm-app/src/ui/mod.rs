@@ -1,3 +1,4 @@
+pub mod ai_modal;
 pub mod app_query;
 pub mod app_session;
 pub mod app_tools;

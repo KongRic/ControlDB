@@ -49,13 +49,11 @@ impl DbmApp {
 
         if !restored_ids.is_empty() {
             let active_idx = session.active_tab_index.min(restored_ids.len() - 1);
-            self.active_tab_id = restored_ids[active_idx];
+            let active_id = restored_ids[active_idx];
+            self.active_tab_id = active_id;
             self.query_tab_counter = self.query_tab_counter.max(restored_ids.len());
+            self.load_sql_editor_from_tab(active_id, true, window, cx);
             self.sync_workspace_context_from_active_tab();
-            if let Some(tab) = self.active_tab() {
-                let editor = tab.sql_editor.clone();
-                editor.update(cx, |ed, cx| ed.focus(window, cx));
-            }
             return;
         }
 
@@ -69,9 +67,7 @@ impl DbmApp {
             cx,
         );
         self.active_tab_id = first_id;
-        if let Some(tab) = self.tabs.first() {
-            tab.sql_editor.update(cx, |ed, cx| ed.focus(window, cx));
-        }
+        self.load_sql_editor_from_tab(first_id, true, window, cx);
     }
 
     pub(crate) fn build_workspace_session(&self, cx: &App) -> WorkspaceSession {
@@ -82,10 +78,12 @@ impl DbmApp {
             if !matches!(tab.kind, TabKind::Query) {
                 continue;
             }
-            if tab.id == self.active_tab_id {
+            let sql = if tab.id == self.active_tab_id {
                 active_tab_index = persisted_tabs.len();
-            }
-            let sql = tab.sql_editor.read(cx).value().to_string();
+                self.sql_editor.read(cx).value().to_string()
+            } else {
+                tab.sql_text.clone()
+            };
             persisted_tabs.push(PersistedTab {
                 title: tab.title.clone(),
                 sql,
@@ -177,20 +175,20 @@ impl DbmApp {
     pub(crate) fn load_sql_into_editor(&mut self, sql: String, window: &mut Window, cx: &mut Context<Self>) {
         let is_query_tab = matches!(self.active_tab().map(|t| &t.kind), Some(TabKind::Query));
         if is_query_tab {
-            if let Some(ed) = self.active_tab().map(|t| t.sql_editor.clone()) {
-                ed.update(cx, |s, cx| {
-                    s.set_value(sql, window, cx);
-                    s.focus(window, cx);
-                });
+            let active_id = self.active_tab_id;
+            if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == active_id) {
+                tab.sql_text = sql.clone();
+                tab.sql_cursor = sql.len();
             }
+            self.sql_editor.update(cx, |s, cx| {
+                s.set_value(sql, window, cx);
+                s.focus(window, cx);
+            });
         } else {
             self.query_tab_counter += 1;
             let title = self.workspace.locale.query_tab_title(self.query_tab_counter);
             let tab_id = self.create_tab(title, TabKind::Query, sql, window, cx);
-            self.active_tab_id = tab_id;
-            if let Some(tab) = self.tabs.iter().find(|t| t.id == tab_id) {
-                tab.sql_editor.update(cx, |ed, cx| ed.focus(window, cx));
-            }
+            self.activate_tab(tab_id, true, window, cx);
         }
         cx.notify();
     }
@@ -209,10 +207,11 @@ impl DbmApp {
         cx: &mut Context<Self>,
     ) {
         let locale = self.workspace.locale;
-        let sql = self
-            .active_tab()
-            .map(|t| t.sql_editor.read(cx).value().trim().to_string())
-            .unwrap_or_default();
+        let sql = if self.active_tab().is_some() {
+            self.sql_editor.read(cx).value().trim().to_string()
+        } else {
+            String::new()
+        };
         if sql.is_empty() {
             self.workspace.status_message = Some(locale.status_sql_empty().into());
             cx.notify();
@@ -822,6 +821,18 @@ impl DbmApp {
         cx.notify();
     }
 
+    pub(crate) fn set_ai_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.settings.ai.enabled = enabled;
+        self.persist_settings();
+        cx.notify();
+    }
+
+    pub(crate) fn set_ai_readonly_only(&mut self, readonly: bool, cx: &mut Context<Self>) {
+        self.settings.ai.readonly_only = readonly;
+        self.persist_settings();
+        cx.notify();
+    }
+
     pub(crate) fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
         self.sidebar_visible = !self.sidebar_visible;
         self.sync_native_menus(cx);
@@ -834,20 +845,145 @@ impl DbmApp {
         cx.notify();
     }
 
-    pub(crate) fn toggle_line_comment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(editor) = self.active_tab().map(|t| t.sql_editor.clone()) else {
-            return;
+    pub(crate) fn push_sql_undo_snapshot(&mut self, cx: &App) {
+        let active_id = self.active_tab_id;
+        let (text, range) = {
+            let ed = self.sql_editor.read(cx);
+            let s = ed.value().to_string();
+            let sel = ed.selected_range();
+            let len = s.len();
+            let lo = sel.start.min(sel.end).min(len);
+            let hi = sel.start.max(sel.end).min(len);
+            (s, lo..hi)
         };
-        let raw = editor.read(cx).value().to_string();
-        if raw.trim().is_empty() {
+        if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == active_id) {
+            if tab.sql_undo_stack.last().is_some_and(|(prev, _)| prev == &text) {
+                return;
+            }
+            tab.sql_undo_stack.push((text, range));
+            if tab.sql_undo_stack.len() > 100 {
+                tab.sql_undo_stack.remove(0);
+            }
+            tab.sql_redo_stack.clear();
+        }
+    }
+
+    pub(crate) fn undo_sql_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let active_id = self.active_tab_id;
+        let (current_text, current_range) = {
+            let ed = self.sql_editor.read(cx);
+            let s = ed.value().to_string();
+            let sel = ed.selected_range();
+            let len = s.len();
+            let lo = sel.start.min(sel.end).min(len);
+            let hi = sel.start.max(sel.end).min(len);
+            (s, lo..hi)
+        };
+        let Some((prev_text, prev_range)) = self
+            .tabs
+            .iter_mut()
+            .find(|t| t.id == active_id)
+            .and_then(|tab| {
+                let entry = tab.sql_undo_stack.pop()?;
+                tab.sql_redo_stack.push((current_text, current_range));
+                Some(entry)
+            })
+        else {
+            return false;
+        };
+        let len = prev_text.len();
+        let lo = prev_range.start.min(len);
+        let hi = prev_range.end.min(len);
+        let safe_range = if prev_text.is_char_boundary(lo) && prev_text.is_char_boundary(hi) {
+            lo..hi
+        } else {
+            len..len
+        };
+        self.syncing_sql_editor = true;
+        self.sql_editor.update(cx, |ed, cx| {
+            ed.set_value(prev_text, window, cx);
+            ed.set_selected_range_with_direction(safe_range, false, cx);
+            ed.focus(window, cx);
+        });
+        self.syncing_sql_editor = false;
+        self.workspace.completions = None;
+        cx.notify();
+        true
+    }
+
+    pub(crate) fn redo_sql_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let active_id = self.active_tab_id;
+        let (current_text, current_range) = {
+            let ed = self.sql_editor.read(cx);
+            let s = ed.value().to_string();
+            let sel = ed.selected_range();
+            let len = s.len();
+            let lo = sel.start.min(sel.end).min(len);
+            let hi = sel.start.max(sel.end).min(len);
+            (s, lo..hi)
+        };
+        let Some((next_text, next_range)) = self
+            .tabs
+            .iter_mut()
+            .find(|t| t.id == active_id)
+            .and_then(|tab| {
+                let entry = tab.sql_redo_stack.pop()?;
+                tab.sql_undo_stack.push((current_text, current_range));
+                Some(entry)
+            })
+        else {
+            return false;
+        };
+        let len = next_text.len();
+        let lo = next_range.start.min(len);
+        let hi = next_range.end.min(len);
+        let safe_range = if next_text.is_char_boundary(lo) && next_text.is_char_boundary(hi) {
+            lo..hi
+        } else {
+            len..len
+        };
+        self.syncing_sql_editor = true;
+        self.sql_editor.update(cx, |ed, cx| {
+            ed.set_value(next_text, window, cx);
+            ed.set_selected_range_with_direction(safe_range, false, cx);
+            ed.focus(window, cx);
+        });
+        self.syncing_sql_editor = false;
+        self.workspace.completions = None;
+        cx.notify();
+        true
+    }
+
+    pub(crate) fn toggle_line_comment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.active_tab().is_none() {
             return;
         }
-        let all_commented = raw
-            .lines()
+        let editor = self.sql_editor.clone();
+        let (raw, lo, hi) = {
+            let ed = editor.read(cx);
+            let text = ed.value().to_string();
+            let sel = ed.selected_range();
+            let (s, e) = if sel.start <= sel.end {
+                (sel.start, sel.end)
+            } else {
+                (sel.end, sel.start)
+            };
+            (text, s.min(ed.value().len()), e.min(ed.value().len()))
+        };
+        if raw.is_empty() {
+            return;
+        }
+        let (block_start, block_end) = selected_line_bounds(&raw, lo, hi);
+        let slice = &raw[block_start..block_end];
+        if slice.trim().is_empty() {
+            return;
+        }
+        let all_commented = slice
+            .split('\n')
             .filter(|l| !l.trim().is_empty())
             .all(|l| l.trim_start().starts_with("--"));
-        let transformed: String = raw
-            .lines()
+        let transformed_slice: String = slice
+            .split('\n')
             .map(|line| {
                 if line.trim().is_empty() {
                     line.to_string()
@@ -865,36 +1001,282 @@ impl DbmApp {
             })
             .collect::<Vec<_>>()
             .join("\n");
+        let new_end = block_start + transformed_slice.len();
+        let mut next = String::with_capacity(raw.len() + 16);
+        next.push_str(&raw[..block_start]);
+        next.push_str(&transformed_slice);
+        next.push_str(&raw[block_end..]);
+        self.push_sql_undo_snapshot(cx);
         editor.update(cx, |ed, cx| {
-            ed.set_value(transformed, window, cx);
+            ed.set_value(next, window, cx);
+            ed.set_selected_range_with_direction(block_start..new_end, false, cx);
+            ed.focus(window, cx);
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn duplicate_line_or_selection(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.active_tab().is_none() {
+            return;
+        }
+        let editor = self.sql_editor.clone();
+        let (raw, lo, hi) = {
+            let ed = editor.read(cx);
+            let text = ed.value().to_string();
+            let sel = ed.selected_range();
+            let (s, e) = if sel.start <= sel.end {
+                (sel.start, sel.end)
+            } else {
+                (sel.end, sel.start)
+            };
+            (text, s.min(ed.value().len()), e.min(ed.value().len()))
+        };
+        if !raw.is_char_boundary(lo) || !raw.is_char_boundary(hi) {
+            return;
+        }
+        let (next, new_range) = if lo != hi {
+            let dup = &raw[lo..hi];
+            let mut s = String::with_capacity(raw.len() + dup.len());
+            s.push_str(&raw[..hi]);
+            s.push_str(dup);
+            s.push_str(&raw[hi..]);
+            (s, hi..(hi + dup.len()))
+        } else {
+            let (line_start, line_end) = selected_line_bounds(&raw, lo, lo);
+            let line = &raw[line_start..line_end];
+            let col_offset = lo.saturating_sub(line_start);
+            let mut s = String::with_capacity(raw.len() + line.len() + 1);
+            s.push_str(&raw[..line_end]);
+            s.push('\n');
+            s.push_str(line);
+            s.push_str(&raw[line_end..]);
+            let new_caret = line_end + 1 + col_offset;
+            (s, new_caret..new_caret)
+        };
+        self.push_sql_undo_snapshot(cx);
+        editor.update(cx, |ed, cx| {
+            ed.set_value(next, window, cx);
+            ed.set_selected_range_with_direction(new_range, false, cx);
+            ed.focus(window, cx);
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn delete_selected_lines(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.active_tab().is_none() {
+            return;
+        }
+        let editor = self.sql_editor.clone();
+        let (raw, lo, hi) = {
+            let ed = editor.read(cx);
+            let text = ed.value().to_string();
+            let sel = ed.selected_range();
+            let (s, e) = if sel.start <= sel.end {
+                (sel.start, sel.end)
+            } else {
+                (sel.end, sel.start)
+            };
+            (text, s.min(ed.value().len()), e.min(ed.value().len()))
+        };
+        if raw.is_empty() {
+            return;
+        }
+        let (block_start, block_end) = selected_line_bounds(&raw, lo, hi);
+        let (cut_start, cut_end) = if block_end < raw.len() && raw.as_bytes()[block_end] == b'\n' {
+            (block_start, block_end + 1)
+        } else if block_start > 0 && raw.as_bytes()[block_start - 1] == b'\n' {
+            (block_start - 1, block_end)
+        } else {
+            (block_start, block_end)
+        };
+        let mut next = String::with_capacity(raw.len().saturating_sub(cut_end - cut_start));
+        next.push_str(&raw[..cut_start]);
+        next.push_str(&raw[cut_end..]);
+        let caret = cut_start.min(next.len());
+        self.push_sql_undo_snapshot(cx);
+        editor.update(cx, |ed, cx| {
+            ed.set_value(next, window, cx);
+            ed.set_selected_range_with_direction(caret..caret, false, cx);
+            ed.focus(window, cx);
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn select_current_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.active_tab().is_none() {
+            return;
+        }
+        let editor = self.sql_editor.clone();
+        let (raw, lo, hi) = {
+            let ed = editor.read(cx);
+            let text = ed.value().to_string();
+            let sel = ed.selected_range();
+            let (s, e) = if sel.start <= sel.end {
+                (sel.start, sel.end)
+            } else {
+                (sel.end, sel.start)
+            };
+            (text, s.min(ed.value().len()), e.min(ed.value().len()))
+        };
+        if raw.is_empty() {
+            return;
+        }
+        let (block_start, block_end) = selected_line_bounds(&raw, lo, hi);
+        let end = if block_end < raw.len() && raw.as_bytes()[block_end] == b'\n' {
+            block_end + 1
+        } else {
+            block_end
+        };
+        editor.update(cx, |ed, cx| {
+            ed.set_selected_range_with_direction(block_start..end, false, cx);
+            ed.focus(window, cx);
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn move_selected_lines(
+        &mut self,
+        move_up: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.active_tab().is_none() {
+            return;
+        }
+        let editor = self.sql_editor.clone();
+        let (raw, lo, hi) = {
+            let ed = editor.read(cx);
+            let text = ed.value().to_string();
+            let sel = ed.selected_range();
+            let (s, e) = if sel.start <= sel.end {
+                (sel.start, sel.end)
+            } else {
+                (sel.end, sel.start)
+            };
+            (text, s.min(ed.value().len()), e.min(ed.value().len()))
+        };
+        if raw.is_empty() {
+            return;
+        }
+        let (block_start, block_end) = selected_line_bounds(&raw, lo, hi);
+        let block = &raw[block_start..block_end];
+        let (next, new_range) = if move_up {
+            if block_start == 0 {
+                return;
+            }
+            let prev_end = block_start - 1;
+            let prev_start = raw[..prev_end].rfind('\n').map(|i| i + 1).unwrap_or(0);
+            let prev_line = &raw[prev_start..prev_end];
+            let mut s = String::with_capacity(raw.len());
+            s.push_str(&raw[..prev_start]);
+            s.push_str(block);
+            s.push('\n');
+            s.push_str(prev_line);
+            s.push_str(&raw[block_end..]);
+            let delta = prev_line.len() + 1;
+            (s, (lo - delta)..(hi - delta))
+        } else {
+            if block_end >= raw.len() {
+                return;
+            }
+            let next_start = block_end + 1;
+            let next_end = raw[next_start..]
+                .find('\n')
+                .map(|i| next_start + i)
+                .unwrap_or(raw.len());
+            let next_line = &raw[next_start..next_end];
+            let mut s = String::with_capacity(raw.len());
+            s.push_str(&raw[..block_start]);
+            s.push_str(next_line);
+            s.push('\n');
+            s.push_str(block);
+            s.push_str(&raw[next_end..]);
+            let delta = next_line.len() + 1;
+            (s, (lo + delta)..(hi + delta))
+        };
+        self.push_sql_undo_snapshot(cx);
+        editor.update(cx, |ed, cx| {
+            ed.set_value(next, window, cx);
+            ed.set_selected_range_with_direction(new_range, false, cx);
+            ed.focus(window, cx);
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn transform_sql_case(
+        &mut self,
+        uppercase: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.active_tab().is_none() {
+            return;
+        }
+        let editor = self.sql_editor.clone();
+        let (raw, lo, hi) = {
+            let ed = editor.read(cx);
+            let text = ed.value().to_string();
+            let sel = ed.selected_range();
+            let (s, e) = if sel.start <= sel.end {
+                (sel.start, sel.end)
+            } else {
+                (sel.end, sel.start)
+            };
+            (text, s.min(ed.value().len()), e.min(ed.value().len()))
+        };
+        if raw.trim().is_empty() {
+            return;
+        }
+        let (next, new_range) = if lo != hi && raw.is_char_boundary(lo) && raw.is_char_boundary(hi)
+        {
+            let slice = &raw[lo..hi];
+            let transformed = if uppercase {
+                slice.to_uppercase()
+            } else {
+                slice.to_lowercase()
+            };
+            let new_end = lo + transformed.len();
+            let mut s = String::with_capacity(raw.len());
+            s.push_str(&raw[..lo]);
+            s.push_str(&transformed);
+            s.push_str(&raw[hi..]);
+            (s, lo..new_end)
+        } else {
+            let transformed = if uppercase {
+                raw.to_uppercase()
+            } else {
+                raw.to_lowercase()
+            };
+            let caret = hi.min(transformed.len());
+            (transformed, caret..caret)
+        };
+        self.push_sql_undo_snapshot(cx);
+        editor.update(cx, |ed, cx| {
+            ed.set_value(next, window, cx);
+            ed.set_selected_range_with_direction(new_range, false, cx);
             ed.focus(window, cx);
         });
         cx.notify();
     }
 
     pub(crate) fn uppercase_active_sql(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(editor) = self.active_tab().map(|t| t.sql_editor.clone()) else {
-            return;
-        };
-        let raw = editor.read(cx).value().to_string();
-        if raw.trim().is_empty() {
-            return;
-        }
-        editor.update(cx, |ed, cx| {
-            ed.set_value(raw.to_uppercase(), window, cx);
-            ed.focus(window, cx);
-        });
-        cx.notify();
+        self.transform_sql_case(true, window, cx);
+    }
+
+    pub(crate) fn lowercase_active_sql(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.transform_sql_case(false, window, cx);
     }
 
     pub(crate) fn copy_active_sql(&mut self, cx: &mut Context<Self>) {
         let locale = self.workspace.locale;
-        let Some(sql) = self
-            .active_tab()
-            .map(|t| t.sql_editor.read(cx).value().to_string())
-        else {
+        if self.active_tab().is_none() {
             return;
-        };
+        }
+        let sql = self.sql_editor.read(cx).value().to_string();
         if sql.trim().is_empty() {
             return;
         }
@@ -910,7 +1292,7 @@ impl DbmApp {
         };
         let prefix = tab.title.clone();
         let tab_id = tab.id;
-        let sql = tab.sql_editor.read(cx).value().to_string();
+        let sql = self.sql_editor.read(cx).value().to_string();
         if sql.trim().is_empty() {
             self.workspace.status_message = Some(locale.status_sql_empty().into());
             cx.notify();
@@ -1039,10 +1421,7 @@ impl DbmApp {
                         window,
                         cx,
                     );
-                    this.active_tab_id = tab_id;
-                    if let Some(tab) = this.tabs.iter().find(|t| t.id == tab_id) {
-                        tab.sql_editor.update(cx, |ed, cx| ed.focus(window, cx));
-                    }
+                    this.activate_tab(tab_id, true, window, cx);
                     this.workspace.status_message = Some(locale.status_imported_sql(&file_name));
                     cx.notify();
                 });
@@ -1076,7 +1455,7 @@ impl DbmApp {
                 },
             ),
             TabKind::Query => {
-                let sql = tab.sql_editor.read(cx).value().trim().to_string();
+                let sql = self.sql_editor.read(cx).value().trim().to_string();
                 if sql.is_empty() {
                     self.workspace.status_message = Some(locale.status_sql_empty().into());
                     cx.notify();
@@ -1151,10 +1530,7 @@ impl DbmApp {
                     self.workspace.active_database = Some(db);
                 }
                 let tab_id = self.create_tab(bm.title, TabKind::Query, sql, window, cx);
-                self.active_tab_id = tab_id;
-                if let Some(tab) = self.tabs.iter().find(|t| t.id == tab_id) {
-                    tab.sql_editor.update(cx, |ed, cx| ed.focus(window, cx));
-                }
+                self.activate_tab(tab_id, true, window, cx);
                 cx.notify();
             }
         }
@@ -1170,4 +1546,24 @@ impl DbmApp {
             cx.notify();
         }
     }
+}
+
+/// Expand a byte selection `(lo, hi)` to the full enclosing line range `(start, end)`,
+/// excluding any trailing `\n` on the final line.
+fn selected_line_bounds(text: &str, lo: usize, hi: usize) -> (usize, usize) {
+    let lo = lo.min(text.len());
+    let hi = hi.min(text.len());
+    let line_start = text[..lo].rfind('\n').map(|i| i + 1).unwrap_or(0);
+    // If selection ends exactly at the start of a new line after spanning >=1 char,
+    // don't include that trailing empty line in line-oriented commands.
+    let effective_hi = if hi > lo && text.as_bytes().get(hi.wrapping_sub(1)) == Some(&b'\n') {
+        hi - 1
+    } else {
+        hi
+    };
+    let line_end = text[effective_hi..]
+        .find('\n')
+        .map(|i| effective_hi + i)
+        .unwrap_or(text.len());
+    (line_start, line_end)
 }

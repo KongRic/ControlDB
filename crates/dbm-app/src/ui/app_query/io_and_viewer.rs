@@ -154,7 +154,7 @@ impl DbmApp {
                         window,
                         cx,
                     );
-                    this.active_tab_id = tab_id;
+                    this.activate_tab(tab_id, false, window, cx);
                     this.execute_multi_sql_inner(tab_id, stmts, None, false, None, window, cx);
                 });
             }

@@ -5,11 +5,11 @@
 <h1 align="center">ControlDB</h1>
 
 <p align="center">
-  基于 <strong>100% Pure Rust + GPUI</strong> 构建的高性能原生跨平台数据库与数仓管理工具
+  基于 <strong>100% Pure Rust + GPUI</strong> 构建的高性能原生跨平台数据库与数仓管理工具，内置 <strong>AI SQL Agent</strong>
 </p>
 
 <p align="center">
-  <code>Rust 2024 Edition</code> · <code>GPUI GPU 加速渲染</code> · <code>Apache-2.0</code> · <code>macOS</code> · <code>Linux</code> · <code>Windows</code>
+  <code>Rust 2024 Edition</code> · <code>GPUI GPU 加速渲染</code> · <code>Built-in AI SQL Agent</code> · <code>Apache-2.0</code> · <code>macOS</code> · <code>Linux</code> · <code>Windows</code>
 </p>
 
 <p align="center">
@@ -23,37 +23,36 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><strong>下载 v0.2.0</strong></a> ·
-  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-macos-aarch64.dmg">macOS (Apple Silicon)</a> ·
-  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-macos-x86_64.dmg">macOS (Intel)</a> ·
-  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-linux-amd64.deb">Linux (.deb)</a> ·
-  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-linux-x86_64.tar.gz">Linux (.tar.gz)</a> ·
-  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-windows-x86_64.zip">Windows (.zip)</a>
+  <a href="../../releases/latest"><strong>下载 v0.3.0</strong></a> ·
+  <a href="../../releases/download/v0.3.0/ControlDB-0.3.0-macos-aarch64.dmg">macOS (Apple Silicon)</a> ·
+  <a href="../../releases/download/v0.3.0/ControlDB-0.3.0-macos-x86_64.dmg">macOS (Intel)</a> ·
+  <a href="../../releases/download/v0.3.0/ControlDB-0.3.0-linux-amd64.deb">Linux (.deb)</a> ·
+  <a href="../../releases/download/v0.3.0/ControlDB-0.3.0-linux-x86_64.tar.gz">Linux (.tar.gz)</a> ·
+  <a href="../../releases/download/v0.3.0/ControlDB-0.3.0-windows-x86_64.zip">Windows (.zip)</a>
 </p>
 
 ---
 
 ## 界面预览
 
-| 新建连接 · 7 种引擎一处管理 | 查询工作台 · 写 SQL 到导出一气呵成 |
+| AI SQL 助手 · 自动查询与结构化分析 | AI 助手 · 跨连接查询与编辑器协作 |
 | :---: | :---: |
-| <img src="crates/dbm-app/assets/screenshots/01-connection.png" alt="新建数据库连接" width="480" /> | <img src="crates/dbm-app/assets/screenshots/02-query.png" alt="查询工作台" width="480" /> |
-| **可视化表设计器 · 字段到 DDL 所见即所得** | **ER 关系图 · 外键加智能推断** |
-| <img src="crates/dbm-app/assets/screenshots/03-table-designer.png" alt="可视化表设计器" width="480" /> | <img src="crates/dbm-app/assets/screenshots/04-er-diagram.png" alt="ER 关系图" width="480" /> |
+| <img src="crates/dbm-app/assets/screenshots/05-ai-analysis.png" alt="AI SQL 助手数据分析" width="480" /> | <img src="crates/dbm-app/assets/screenshots/06-ai-capabilities.png" alt="AI SQL 助手能力概览" width="480" /> |
+| **查询工作台 · 写 SQL 到导出一气呵成** | **可视化表设计器 · 字段到 DDL 所见即所得** |
+| <img src="crates/dbm-app/assets/screenshots/02-query.png" alt="查询工作台" width="480" /> | <img src="crates/dbm-app/assets/screenshots/03-table-designer.png" alt="可视化表设计器" width="480" /> |
 
 ### 与 Electron 客户端的体感差异
 
 | 体验项 | ControlDB（原生 GPUI） | 典型 Electron 数据库客户端 |
 | :--- | :--- | :--- |
 | 冷启动 → 内存稳定 | **0.85 s** | 2.8 s |
-| 空闲物理内存 | **80 MB** | 420 MB |
+| 空闲物理内存（单标签） | **76.3 MB**（`MALLOC` 分配 **28.7 MB**） | 420 MB |
+| 9 个千行查询标签 | **119.6 MB** | — |
 | DMG 安装包 | **18.9 MB** | 110 MB |
 | 百万行结果滚动 | **120 FPS** | 45 FPS |
 | 空闲 CPU | **0.6%** | 3.5% |
 
-同时开 20 个标签页、挂着 3 个生产连接，风扇基本不会转起来；功能并没有因为体积变小而缩水。
-
-> ControlDB 的启动、内存、安装包与 CPU 为 macOS arm64 Release 包实测值（无连接空闲态）；滚动帧率与 Electron 列为典型参考值。
+> ControlDB 的冷启动、内存、安装包与 CPU 为 macOS arm64 Release 包实测值（活动监视器 `phys_footprint` 口径）；滚动帧率与 Electron 列为典型参考值。其中常驻稳态 `76.3 MB` 含 `MALLOC` 堆（实际分配 `28.7 MB`，含碎片 `34.2 MB`）、`IOSurface`（`12.1 MB`）与 Metal 图形缓冲（`10.2 MB`）等；活跃渲染期 `IOSurface` 三重缓冲可升至约 `48 MB`。
 
 ## 支持的数据库与数仓
 
@@ -69,48 +68,44 @@
 
 ## 界面细节
 
-### 1. 新建连接
+### 1. AI SQL 助手 · 自动查询与数据分析
 
-![新建数据库连接](crates/dbm-app/assets/screenshots/01-connection.png)
+![AI SQL 助手数据分析](crates/dbm-app/assets/screenshots/05-ai-analysis.png)
 
-连接参数集中在一个弹窗里：
+- **自动多步只读探查**：用自然语言提问后，AI Agent 自动拆分并执行只读查询（支持 `SHOW TABLES`、`DESCRIBE`、`SHOW INDEX`、`SELECT` 聚合/关联），单条查询内置 25 秒超时保护与大表防全扫策略，执行步骤与总耗时可折叠查看。
+- **结构化 Markdown 渲染**：SSE 流式输出，原生渲染 Markdown 标题、表格、列表与代码块，支持全文划词复制与单块复制；非 SQL 代码块不会误触发执行按钮。
+- **长对话快速定位**：右侧悬浮刻度条与问题历史浮层，悬停展开、点击精准跳转并同步高亮当前阅读段；独立可拖拽侧边栏拉伸宽度时按比例锚定滚动位置。
 
-- **7 种引擎图标直选**：MySQL、PostgreSQL、Hologres、Doris、Redis、SQLite、Access，选错协议自动切换表单。
-- **连接名称 + 分组**：给"生产订单库"起个一眼能认的名字，左侧按「测试环境」「未分组」等标签归类；状态栏显示连接分组计数。
-- **指定数据库可留空**：支持逗号分隔多个库（如 `order_db, user_db`）；留空则后台自动加载全部库与表，边用边补字段缓存。
-- **安全开关就在表单里**：`启用 TLS/SSL 加密`、`SSH 跳板机隧道`、`只读保护（拦截写操作与 DDL）`，以及 `无 / DEV / STAGING / PROD` 环境标签，连上生产库也不会手滑。
-- **先「测试连接」再「保存」**：密码支持显隐切换，失败当场定位，不把错误配置留在列表里。
-- **全局快搜**：左侧顶部「搜索数据库或表名...」直接定位任意库/表；连接树支持星标收藏常用表、刷新/编辑/删除连接。
+### 2. AI 助手 · 跨连接查询、编辑器协作与安全授权
 
-### 2. 查询工作台
+![AI SQL 助手能力概览](crates/dbm-app/assets/screenshots/06-ai-capabilities.png)
+
+- **写操作人工授权（Human-in-the-loop）**：遇到 `INSERT` / `UPDATE` / `DELETE` / `DDL` 等变更语句自动暂停，弹出授权确认卡片展示完整 SQL，经你批准后再继续执行，只读连接下严格拦截。
+- **跨连接与库表感知**：自动感知已配置的全部连接（MySQL / PostgreSQL / Hologres / Doris / Redis 等）与当前库表列表，输入框左下角一键切换上下文，也可在对话中直接指定跨连接查询。
+- **SQL 编辑器双向协作**：支持读取当前编辑器内容与选中片段，将生成的 SQL 一键追加、光标处插入、替换进编辑器，或直接执行到结果面板。
+- **开放模型接入**：兼容任意 OpenAI 协议接口（自定义 Base URL、模型名），API Key 通过系统 Keychain 安全存储，支持多会话本地持久化与随时中断生成。
+
+### 3. 查询工作台
 
 ![查询工作台](crates/dbm-app/assets/screenshots/02-query.png)
 
-- **多标签独立上下文**：`查询 2`、`exams`、`system_configs` 各自绑定自己的连接与当前库，上方一键切换当前连接和数据库。
-- **三种执行方式**：`执行 SQL (⌘+↵)` 整段跑、`执行当前语句` 只跑光标所在句、`执行计划` 直接看 EXPLAIN；SQL 编辑器带行号与语法高亮。
+- **多标签独立上下文**：每个标签页独立绑定自己的连接与当前库，上方一键切换当前连接和数据库，右侧可随时展开/收起 AI 助手侧边栏。
+- **三种执行方式**：`执行 SQL (⌘+↵)` 整段跑、`执行当前语句` 只跑光标所在句、`执行计划` 直接看 EXPLAIN；SQL 编辑器带行号、语法高亮与行首快捷运行按钮。
 - **不写 SQL 也能筛**：工具栏提供 `WHERE` 服务侧条件（如 `status = 1 AND id > 100`）、`ORDER BY` 列名与 `ASC/DESC`，点「查询 / 重置」即可；结果区另有「快速过滤当前结果行...」做前端即时过滤。
-- **结果网格可排序、可分页**：点击表头排序并保持滚动位置与列宽；底部实时显示「第 1 页 · 本机 6 行，8 列 · 耗时 1 ms（已是最后一页）」。
+- **结果网格可排序、可分页**：点击表头排序并保持滚动位置与列宽；选中单元格实时显示列统计（行数/非空/去重/求和/均值/最值）与详情查看器。
 - **一键四格式导出**：`CSV` / `JSON` / `SQL` / `Excel`，流式写盘，百万行不等内存爆炸。
-- **后台元数据同步**：底部状态栏提示「已加载数据库 'nowords' 中的 20 张表（字段补全正在后台同步）」，连接完成即可开始写 SQL，补全随后就位。
 
-### 3. 表设计器
+### 4. 可视化表设计器
 
 ![可视化表设计器](crates/dbm-app/assets/screenshots/03-table-designer.png)
 
 - **字段表格直接编辑**：名称、类型（`BIGINT` / `VARCHAR` / `DATETIME` …）、长度、小数点、不是 null、主键、自增、注释，一行一列清清楚楚；支持 `+ 添加字段`、`插入字段`、`删除字段`、上下箭头重排与一键设主键。
 - **完整的字段属性面板**：选中任意行即可配置默认值（`NULL` / `0` / `''` / `CURRENT_TIMESTAMP` 快捷按钮）、`UNSIGNED`、`ZEROFILL`、`根据当前时间戳更新`、字符集与排序规则。
-- **五个子视图**：`字段(3)` / `索引(0)` / `外键(0)` / `选项` / `SQL 预览`，改完随时看真实 DDL，`保存 (⌘S)` 落地；新建表与 `ALTER TABLE` 增量变更都走可视化流程。
-
-### 4. ER 关系图
-
-![ER 关系图](crates/dbm-app/assets/screenshots/04-er-diagram.png)
-
-- **表卡片一览**：弹窗标题直接给出规模「ER 关系图 — aiku (11 张表, 4 条关联)」，每张卡片列出字段名与类型（`bigint`、`varchar(32)`、`datetime`、`tinyint(1)` …）。
-- **表关联关系（外键 + 智能推断）**：右侧集中列出关联路径，例如 `atomic_metric_dim.metric_id → metric.id`、`inspection_rule.dim_enum_id → dim_enum.id`，并标注「推断」来源，即使旧库没建外键也能还原关系网。
-- **与表设计器联动**：从当前库直接打开，看结构、理关联、回到建表页改字段，上下文不丢。
+- **五个子视图**：`字段` / `索引` / `外键` / `选项` / `SQL 预览`，改完随时看真实 DDL，`保存 (⌘S)` 落地；新建表与 `ALTER TABLE` 增量变更都走可视化流程。
 
 ## 核心特性
 
+- **内置 AI SQL Agent 侧边栏**：兼容任意 OpenAI 协议接口（Keychain 安全存储 API Key），支持 SSE 流式 Markdown 表格输出、多步自动只读查询与轨迹折叠、写操作/DDL 人工授权拦截、跨连接查询、SQL 编辑器双向读写协作、多会话持久化及右侧悬浮问题历史快速定位。
 - **多标签独立连接上下文**：每个查询标签页独立维护自己的数据库连接与当前库，支持在工具栏右上角快速切换；不同窗口可同时操作不同环境的库互不干扰。
 - **会话状态持久化**：自动保存已打开的查询标签页、SQL 内容、绑定的连接/库、置顶数据库及面板布局，重启后无感恢复上次工作现场。
 - **生产级连接安全与容错**：
@@ -131,15 +126,44 @@
   - **多主题色与自定义背景图**：支持浅色/深色模式、8 套精选主题色（默认、海洋蓝、靛蓝、紫罗兰、祖母绿、青碧、玫瑰红、琥珀橙），以及上传本地图片作为工作台背景图，可自由调节背景透明度与亮度。
   - **跨平台原生体验**：macOS 原生菜单栏、Linux / Windows 窗口内菜单栏，以及三端原生系统文件选择器。
 
+## 常用快捷键
+
+均同时兼容 macOS `Cmd` 与 Windows/Linux `Ctrl`：
+
+| 快捷键 | 功能 |
+| :--- | :--- |
+| `Cmd/Ctrl + Enter` | 执行 SQL（有选区时执行选区） |
+| `Cmd/Ctrl + Shift + Enter` | 执行光标所在的当前语句 |
+| `Alt + Cmd + E` | 查看执行计划（`EXPLAIN`） |
+| `Cmd/Ctrl + Z` | 撤销（含程序化编辑与选区恢复） |
+| `Cmd/Ctrl + Shift + Z` / `Cmd/Ctrl + Y` | 重做 |
+| `Cmd/Ctrl + D` | 复制当前行（有选区时复制选区） |
+| `Cmd/Ctrl + Shift + K` | 删除当前行 / 选中行 |
+| `Cmd/Ctrl + L` | 选中当前整行 |
+| `Alt + ↑ / ↓` | 上移 / 下移当前行（或选中多行） |
+| `Cmd/Ctrl + /` | 注释 / 取消注释当前行或选中行 |
+| `Cmd/Ctrl + Shift + U` / `Cmd/Ctrl + Alt + U` | 选区（或全文）转大写 / 小写 |
+| `Cmd/Ctrl + Shift + F` | 格式化 SQL |
+| `Cmd/Ctrl + F` | 查找与替换 |
+| `Cmd/Ctrl + S` | 保存表设计 / 提交暂存更改 / 导出 SQL |
+| `Cmd/Ctrl + K` | 全局快速搜索 |
+| `Cmd/Ctrl + T` / `Cmd/Ctrl + W` | 新建标签页 / 关闭当前标签页 |
+| `Cmd/Ctrl + 1–9` | 快速切换标签页 |
+| `Cmd/Ctrl + Shift + D` | 收藏当前标签页 |
+| `Cmd/Ctrl + B` / `Cmd/Ctrl + R` / `Cmd/Ctrl + ,` | 切换侧边栏 / 刷新连接 / 打开设置 |
+| `Cmd/Ctrl + C` / `Shift + C` / `A` | 结果表格：复制 / 带表头复制 / 全选 |
+
 ## 性能基准
 
-下表中**冷启动、空闲物理内存、DMG 安装包体积、空闲 CPU** 四项为 macOS arm64 Release 包实测值（Apple Silicon / 无连接空闲态，用 `footprint` 与 `/usr/bin/time -l` 采样）；其余为典型环境下的参考值，实际表现随硬件、网络与数据量变化，欢迎提交实测结果的 PR。
+下表中**冷启动、内存拆解（活动监视器 / `vmmap`）、DMG 安装包体积、空闲 CPU** 均为 macOS arm64 Release 包实测值（Apple Silicon，macOS 15.6，1280×800 Retina 窗口）；其余为典型环境下的参考值，实际表现随硬件、网络与数据量变化，欢迎提交实测结果的 PR。
 
 | 指标 | ControlDB 表现 | 说明 |
 | :--- | :--- | :--- |
 | 冷启动 → 内存稳定 | **0.85 s** | 实测 0.82–0.86 s，进程启动到 footprint 稳定 |
-| 空闲物理内存 | **80 MiB** | footprint 实测 79–80 MiB；峰值 RSS 130.3 MiB |
-| 多标签常驻内存 | **132 MB** | 3 个连接 + 20 个查询标签 |
+| 空闲物理内存（稳态） | **76.3 MB** | `vmmap` 实测 `Physical footprint` 76.3 MB（峰值 102.0 MB），单标签运行 10 分钟后采样 |
+| Rust 业务堆内存（`vmmap`） | **28.7 MB** | `MALLOC` 实际分配 28.7 MB（`DIRTY+SWAP` 34.2 MB，碎片率 16%；刚启动单标签时为 18.1 MB） |
+| 9 个空查询标签 | **102.4 MB** | 全局共享单个 `tree-sitter-sql` 编辑器，7 线程 |
+| 9 个千行查询标签 | **119.6 MB** | 每页 1000 行 × 15 列（9000 行增量约 **+17.2 MB** / 1.9 MB/千行），10 线程 |
 | DMG 安装包体积 | **18.9 MB** | 19,813,716 B；可执行文件 54.5 MiB |
 | 空闲 CPU | **0.6%** | 14 秒无连接观测均值；启动期 CPU 时间 0.20 s |
 | 111 张表元数据加载 | **0.9 s** | 字段补全后台异步同步，不阻塞编辑 |
@@ -154,7 +178,14 @@
 | 表设计器增量 DDL 生成 | **< 2 ms** | 字段/索引/外键变更实时预览 |
 | ER 关系智能推断（100 张表） | **< 150 ms** | 外键 + 命名约定双通道 |
 
-实现上没有中间层：Rust 异步驱动直连数据库，GPUI 直接调用 GPU 合成界面，结果集按需虚拟滚动，导入导出全程流式处理，不经过 WebView、GC 或额外的 IPC。
+**内存构成说明（`vmmap -summary`，运行 10 分钟后稳态 `Physical footprint` = 76.3 MB，峰值 102.0 MB；`DIRTY` 9.4 MB + `SWAPPED` 66.9 MB）：**
+
+- **`MALLOC_*`（34.2 MB / 实际分配 28.7 MB，44.8%）**：ControlDB 全部 Rust 业务内存（GPUI、Tokio 限流运行时、驱动池、`tree-sitter-sql` 编辑器、元数据与 tab 状态；碎片率 16%）。
+- **`IOSurface`（12.1 MB，15.9%）**：稳态采样下的窗口画布（11 个小/回收后 surface；活跃渲染期 4 张 Retina `CAMetalLayer` 三重缓冲可升至约 48.1 MB）。
+- **`IOAccelerator (graphics)`（10.2 MB，13.4%）** 与 **`CG image`（8.4 MB，11.0%）**：Metal 纹理图集/顶点缓冲与图片缓存。
+- **`CoreUI` / `CoreAnimation` / 系统动态库等（~11.4 MB，14.9%）**。
+
+实现上没有中间层：Rust 异步驱动直连数据库，GPUI 直接调用 GPU 合成界面，所有查询标签页共享单个 `tree-sitter-sql` 编辑器，结果集按 `Arc` 零拷贝共享并按需虚拟滚动，导入导出全程流式处理，不经过 WebView、GC 或额外的 IPC。
 
 ## 项目结构
 
@@ -176,9 +207,9 @@ dbm/
     │       ├── main.rs                # 入口与窗口初始化
     │       ├── i18n/                  # JSON 国际化引擎与自定义语言包加载
     │       ├── runtime/               # Tokio 异步运行时桥接
-    │       ├── services/              # 自动重连驱动池、SSH 隧道、SQL 自动补全、原生文件对话框
+    │       ├── services/              # AI Agent 客户端、自动重连驱动池、SSH 隧道、SQL 自动补全、原生文件对话框
     │       ├── state/                 # 工作区与查询执行状态
-    │       └── ui/                    # 按职责拆分的 UI 模块（视图、会话、查询、主题与壁纸、转储弹窗、设计器等）
+    │       └── ui/                    # 按职责拆分的 UI 模块（AI 侧边栏、视图、会话、查询、主题与壁纸、转储弹窗、设计器等）
     └── drivers/                       # 独立数据库驱动 crates
         ├── dbm-mysql/                 # MySQL / Apache Doris
         ├── dbm-postgres/              # PostgreSQL / Hologres
@@ -189,15 +220,15 @@ dbm/
 
 ## 下载安装
 
-点击下方链接直接下载 **v0.2.0** 预编译安装包，或前往 [**所有版本 (GitHub Releases)**](../../releases) 查看历史版本与校验文件 `SHA256SUMS.txt`：
+点击下方链接直接下载 **v0.3.0** 预编译安装包，或前往 [**所有版本 (GitHub Releases)**](../../releases) 查看历史版本与校验文件 `SHA256SUMS.txt`：
 
 | 平台 | 直链下载 | 说明 |
 | :--- | :--- | :--- |
-| **macOS (Apple Silicon)** | [`ControlDB-0.2.0-macos-aarch64.dmg`](../../releases/download/v0.2.0/ControlDB-0.2.0-macos-aarch64.dmg) | M1 / M2 / M3 / M4 芯片；若首次打开被拦截请执行 `xattr -cr /Applications/ControlDB.app` |
-| **macOS (Intel)** | [`ControlDB-0.2.0-macos-x86_64.dmg`](../../releases/download/v0.2.0/ControlDB-0.2.0-macos-x86_64.dmg) | Intel Mac |
-| **Linux (Debian / Ubuntu)** | [`ControlDB-0.2.0-linux-amd64.deb`](../../releases/download/v0.2.0/ControlDB-0.2.0-linux-amd64.deb) | x86_64，使用 `sudo dpkg -i` 安装 |
-| **Linux (通用便携版)** | [`ControlDB-0.2.0-linux-x86_64.tar.gz`](../../releases/download/v0.2.0/ControlDB-0.2.0-linux-x86_64.tar.gz) | x86_64，解压后运行 `./install.sh` 或直接执行 `ControlDB` |
-| **Windows (x86_64)** | [`ControlDB-0.2.0-windows-x86_64.zip`](../../releases/download/v0.2.0/ControlDB-0.2.0-windows-x86_64.zip) | 绿色便携版，解压后双击 `ControlDB.exe` 即可运行 |
+| **macOS (Apple Silicon)** | [`ControlDB-0.3.0-macos-aarch64.dmg`](../../releases/download/v0.3.0/ControlDB-0.3.0-macos-aarch64.dmg) | M1 / M2 / M3 / M4 芯片；若首次打开被拦截请执行 `xattr -cr /Applications/ControlDB.app` |
+| **macOS (Intel)** | [`ControlDB-0.3.0-macos-x86_64.dmg`](../../releases/download/v0.3.0/ControlDB-0.3.0-macos-x86_64.dmg) | Intel Mac |
+| **Linux (Debian / Ubuntu)** | [`ControlDB-0.3.0-linux-amd64.deb`](../../releases/download/v0.3.0/ControlDB-0.3.0-linux-amd64.deb) | x86_64，使用 `sudo dpkg -i` 安装 |
+| **Linux (通用便携版)** | [`ControlDB-0.3.0-linux-x86_64.tar.gz`](../../releases/download/v0.3.0/ControlDB-0.3.0-linux-x86_64.tar.gz) | x86_64，解压后运行 `./install.sh` 或直接执行 `ControlDB` |
+| **Windows (x86_64)** | [`ControlDB-0.3.0-windows-x86_64.zip`](../../releases/download/v0.3.0/ControlDB-0.3.0-windows-x86_64.zip) | 绿色便携版，解压后双击 `ControlDB.exe` 即可运行 |
 
 ## 快速开始
 

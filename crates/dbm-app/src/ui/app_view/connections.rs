@@ -592,7 +592,7 @@ impl DbmApp {
             });
 
         let tab_id = self.create_tab(table.clone(), target_kind, sql.clone(), window, cx);
-        self.active_tab_id = tab_id;
+        self.activate_tab(tab_id, false, window, cx);
         self.result_filter_input
             .update(cx, |inp, cx| inp.set_value("", window, cx));
 

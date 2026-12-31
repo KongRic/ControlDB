@@ -115,10 +115,7 @@ impl DbmApp {
                 };
                 let title = format!("UPDATE · {table_name}");
                 let tab_id = self.create_tab(title, TabKind::Query, sql, window, cx);
-                self.active_tab_id = tab_id;
-                if let Some(tab) = self.tabs.iter().find(|t| t.id == tab_id) {
-                    tab.sql_editor.update(cx, |ed, cx| ed.focus(window, cx));
-                }
+                self.activate_tab(tab_id, true, window, cx);
                 cx.notify();
             }
             Err(err) => {
@@ -141,10 +138,7 @@ impl DbmApp {
                 };
                 let title = format!("DELETE · {table_name}");
                 let tab_id = self.create_tab(title, TabKind::Query, sql, window, cx);
-                self.active_tab_id = tab_id;
-                if let Some(tab) = self.tabs.iter().find(|t| t.id == tab_id) {
-                    tab.sql_editor.update(cx, |ed, cx| ed.focus(window, cx));
-                }
+                self.activate_tab(tab_id, true, window, cx);
                 cx.notify();
             }
             Err(err) => {
@@ -208,7 +202,7 @@ impl DbmApp {
             return;
         }
 
-        let refresh_sql = tab.sql_editor.read(cx).value().trim().to_string();
+        let refresh_sql = self.sql_editor.read(cx).value().trim().to_string();
         let refresh_page = tab.pagination.as_ref().map(|p| p.page).unwrap_or(1);
         let refresh_page_size = tab
             .pagination

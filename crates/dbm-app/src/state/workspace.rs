@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use dbm_core::{ColumnInfo, ConnectionConfig, MetadataCache, QueryResult};
 
@@ -10,7 +11,7 @@ use crate::services::CompletionMatch;
 pub enum QueryExecutionState {
     Idle,
     Running,
-    Success(QueryResult),
+    Success(Arc<QueryResult>),
     Error(String),
 }
 

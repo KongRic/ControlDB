@@ -146,7 +146,7 @@ impl DbmApp {
         }
         self.workspace.active_connection_id = Some(conn_id);
         self.workspace.active_database = Some(database);
-        self.active_tab_id = tab_id;
+        self.activate_tab(tab_id, false, window, cx);
         cx.notify();
     }
 
@@ -159,10 +159,7 @@ impl DbmApp {
         self.query_tab_counter += 1;
         let title = self.workspace.locale.query_tab_title(self.query_tab_counter);
         let tab_id = self.create_tab(title, TabKind::Query, sql, window, cx);
-        self.active_tab_id = tab_id;
-        if let Some(tab) = self.tabs.iter().find(|t| t.id == tab_id) {
-            tab.sql_editor.update(cx, |ed, cx| ed.focus(window, cx));
-        }
+        self.activate_tab(tab_id, true, window, cx);
         cx.notify();
     }
 
@@ -318,6 +315,13 @@ impl DbmApp {
                     cx,
                 );
             }
+            SimplePromptKind::RenameTab { tab_id: target_id } => {
+                if let Some(tab) = self.tab_by_id_mut(target_id) {
+                    tab.title = val;
+                }
+                self.persist_session(cx);
+                cx.notify();
+            }
         }
     }
 
@@ -431,10 +435,7 @@ impl DbmApp {
         };
         let title = format!("{kind_op} · {table}");
         let tab_id = self.create_tab(title, TabKind::Query, sql, window, cx);
-        self.active_tab_id = tab_id;
-        if let Some(tab) = self.tabs.iter().find(|t| t.id == tab_id) {
-            tab.sql_editor.update(cx, |ed, cx| ed.focus(window, cx));
-        }
+        self.activate_tab(tab_id, true, window, cx);
         cx.notify();
     }
 
@@ -498,7 +499,7 @@ impl DbmApp {
         }
         self.workspace.active_connection_id = Some(conn_id);
         self.workspace.active_database = Some(database.clone());
-        self.active_tab_id = tab_id;
+        self.activate_tab(tab_id, false, window, cx);
         cx.notify();
 
         let driver = self.driver_pool.get_or_connect(&cfg);

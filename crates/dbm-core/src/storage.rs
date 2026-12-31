@@ -634,6 +634,52 @@ impl BookmarkStore {
     }
 }
 
+pub const AI_API_KEY_ACCOUNT: &str = "ai_api_key";
+
+pub fn load_ai_api_key() -> Option<String> {
+    default_secret_store().get_secret(AI_API_KEY_ACCOUNT)
+}
+
+pub fn save_ai_api_key(key: &str) -> bool {
+    default_secret_store().set_secret(AI_API_KEY_ACCOUNT, key)
+}
+
+pub fn delete_ai_api_key() {
+    default_secret_store().delete_secret(AI_API_KEY_ACCOUNT);
+}
+
+/// Optional BYOK OpenAI-compatible HTTP API configuration (disabled by default).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AiSettings {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_ai_base_url")]
+    pub base_url: String,
+    #[serde(default = "default_ai_model")]
+    pub model: String,
+    #[serde(default = "default_true")]
+    pub readonly_only: bool,
+}
+
+fn default_ai_base_url() -> String {
+    "https://api.openai.com/v1".to_string()
+}
+
+fn default_ai_model() -> String {
+    "gpt-4o-mini".to_string()
+}
+
+impl Default for AiSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            base_url: default_ai_base_url(),
+            model: default_ai_model(),
+            readonly_only: true,
+        }
+    }
+}
+
 /// Persistent user preferences (`settings.json`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppSettings {
@@ -657,6 +703,8 @@ pub struct AppSettings {
     pub background_opacity: u8,
     #[serde(default = "default_bg_brightness")]
     pub background_brightness: u8,
+    #[serde(default)]
+    pub ai: AiSettings,
 }
 
 impl AppSettings {
@@ -706,6 +754,7 @@ impl Default for AppSettings {
             background_image: None,
             background_opacity: default_bg_opacity(),
             background_brightness: default_bg_brightness(),
+            ai: AiSettings::default(),
         }
     }
 }
@@ -818,6 +867,90 @@ impl SessionStore {
         }
         let json = serde_json::to_string_pretty(session)
             .map_err(|e| DbmError::Storage(format!("Failed to serialize session: {e}")))?;
+        fs::write(&self.file_path, json).map_err(|e| {
+            DbmError::Storage(format!("Failed to write {}: {e}", self.file_path.display()))
+        })
+    }
+}
+
+
+/// Kind of structured context chip attached to an AI user message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AiContextKind {
+    Sql,
+    Error,
+}
+
+/// Structured context snippet (selected SQL or query error) attached to an AI prompt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AiContextAttachment {
+    pub kind: AiContextKind,
+    pub title: String,
+    pub content: String,
+}
+
+/// Single persisted message inside an AI assistant conversation (`ai_conversations.json`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AiStoredMessage {
+    pub is_user: bool,
+    pub content: String,
+    #[serde(default)]
+    pub attachments: Vec<AiContextAttachment>,
+    #[serde(default)]
+    pub extracted_sql: Option<String>,
+    #[serde(default)]
+    pub safety_error: Option<String>,
+}
+
+/// Persistent AI assistant conversation thread.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AiConversation {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub updated_at_secs: u64,
+    #[serde(default)]
+    pub messages: Vec<AiStoredMessage>,
+}
+
+/// Persistent repository for AI assistant conversations (`ai_conversations.json`).
+pub struct AiConversationStore {
+    file_path: PathBuf,
+}
+
+impl AiConversationStore {
+    pub fn default_store() -> DbmResult<Self> {
+        let base_dir = dirs::config_dir()
+            .ok_or_else(|| DbmError::Storage("Cannot determine user config directory".into()))?;
+        let app_dir = base_dir.join("dbm");
+        Ok(Self {
+            file_path: app_dir.join("ai_conversations.json"),
+        })
+    }
+
+    pub fn load(&self) -> Vec<AiConversation> {
+        if self.file_path.exists()
+            && let Ok(raw) = fs::read_to_string(&self.file_path)
+            && let Ok(items) = serde_json::from_str::<Vec<AiConversation>>(&raw)
+        {
+            return items;
+        }
+        Vec::new()
+    }
+
+    pub fn save(&self, conversations: &[AiConversation]) -> DbmResult<()> {
+        if let Some(parent) = self.file_path.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| DbmError::Storage(format!("Failed to create config dir: {e}")))?;
+        }
+        let capped = if conversations.len() > 100 {
+            &conversations[..100]
+        } else {
+            conversations
+        };
+        let json = serde_json::to_string_pretty(capped)
+            .map_err(|e| DbmError::Storage(format!("Failed to serialize AI conversations: {e}")))?;
         fs::write(&self.file_path, json).map_err(|e| {
             DbmError::Storage(format!("Failed to write {}: {e}", self.file_path.display()))
         })

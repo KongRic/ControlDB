@@ -37,6 +37,9 @@ pub enum SimplePromptKind {
         source_table: String,
         with_data: bool,
     },
+    RenameTab {
+        tab_id: u64,
+    },
 }
 
 pub struct SimplePromptState {
@@ -80,7 +83,10 @@ impl DbmApp {
             SqlRisk::UpdateWithoutWhere => locale.t("risk_update_no_where"),
             SqlRisk::DeleteWithoutWhere => locale.t("risk_delete_no_where"),
             SqlRisk::RedisFlush => locale.t("risk_redis_flush"),
-            _ => String::new(),
+            SqlRisk::WriteOnReadOnly { verb } => {
+                format!("该语句涉及写入、删除或结构变更（{verb}），请确认后再授权执行。")
+            }
+            SqlRisk::Safe => String::new(),
         };
 
         let preview: String = prompt.sql.chars().take(600).collect();

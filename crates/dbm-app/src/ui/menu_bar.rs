@@ -1,5 +1,6 @@
 use dbm_core::BookmarkKind;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::Input;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -28,7 +29,13 @@ actions!(
         FormatSql,
         ToggleFindReplace,
         ToggleComment,
+        DuplicateLine,
+        DeleteLine,
+        SelectLine,
+        MoveLineUp,
+        MoveLineDown,
         UppercaseSql,
+        LowercaseSql,
         CopySql,
         ClearEditor,
         ToggleSidebar,
@@ -42,6 +49,7 @@ actions!(
         StopQuery,
         OpenSnippets,
         OpenHistory,
+        OpenAiAssistant,
         RefreshConnection,
         BookmarkCurrentTab,
         ManageBookmarks,
@@ -99,10 +107,19 @@ pub(crate) fn register_native_keybindings(cx: &mut App) {
         KeyBinding::new("shift-cmd-f", FormatSql, None),
         KeyBinding::new("cmd-f", ToggleFindReplace, None),
         KeyBinding::new("cmd-/", ToggleComment, None),
+        KeyBinding::new("cmd-d", DuplicateLine, None),
+        KeyBinding::new("shift-cmd-k", DeleteLine, None),
+        KeyBinding::new("cmd-l", SelectLine, None),
+        KeyBinding::new("alt-up", MoveLineUp, None),
+        KeyBinding::new("alt-down", MoveLineDown, None),
+        KeyBinding::new("shift-cmd-u", UppercaseSql, None),
+        KeyBinding::new("alt-cmd-u", LowercaseSql, None),
+        KeyBinding::new("shift-cmd-enter", RunCurrentSql, None),
         KeyBinding::new("alt-cmd-e", ExplainSql, None),
+        KeyBinding::new("alt-cmd-a", OpenAiAssistant, None),
         KeyBinding::new("cmd-b", ToggleSidebar, None),
         KeyBinding::new("cmd-r", RefreshConnection, None),
-        KeyBinding::new("cmd-d", BookmarkCurrentTab, None),
+        KeyBinding::new("shift-cmd-d", BookmarkCurrentTab, None),
         KeyBinding::new("cmd-,", OpenSettings, None),
     ]);
 }
@@ -273,6 +290,7 @@ impl DbmApp {
                 MenuItem::separator(),
                 MenuItem::action(locale.snippets_title(), OpenSnippets),
                 MenuItem::action(locale.history_title(), OpenHistory),
+                MenuItem::action(locale.t("ai_menu_label"), OpenAiAssistant),
                 MenuItem::separator(),
                 MenuItem::action(locale.menu_refresh_active_conn(), RefreshConnection),
             ]),
@@ -561,9 +579,11 @@ impl DbmApp {
                         cx,
                         cx.listener(|this, _, window, cx| {
                             this.open_top_menu = None;
-                            if let Some(ed) = this.active_tab().map(|t| t.sql_editor.clone()) {
-                                ed.update(cx, |s, cx| s.set_value("", window, cx));
+                            if let Some(tab) = this.tabs.iter_mut().find(|t| t.id == this.active_tab_id) {
+                                tab.sql_text.clear();
+                                tab.sql_cursor = 0;
                             }
+                            this.sql_editor.update(cx, |s, cx| s.set_value("", window, cx));
                             this.workspace.completions = None;
                             cx.notify();
                         }),

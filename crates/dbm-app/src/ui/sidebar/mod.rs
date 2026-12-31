@@ -35,6 +35,7 @@ impl DbmApp {
         div()
             .size_full()
             .min_w_0()
+            .overflow_hidden()
             .flex()
             .flex_col()
             .border_r_1()
@@ -51,8 +52,13 @@ impl DbmApp {
                     .flex_row()
                     .items_center()
                     .justify_between()
+                    .gap_2()
+                    .overflow_hidden()
                     .child(
                         div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
                             .flex()
                             .flex_row()
                             .items_center()
@@ -61,27 +67,49 @@ impl DbmApp {
                                 img(self.app_logo.clone())
                                     .w(px(24.))
                                     .h(px(24.))
+                                    .flex_shrink_0()
                                     .rounded(px(5.)),
                             )
                             .child(
                                 div()
+                                    .min_w_0()
+                                    .overflow_hidden()
                                     .text_sm()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(cx.theme().foreground)
+                                    .whitespace_nowrap()
                                     .child("ControlDB"),
                             ),
                     )
                     .child(
-                        Button::new("new-connection-btn")
-                            .xsmall()
-                            .primary()
-                            .icon(IconName::Plus)
-                            .label(locale.new_btn())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                let locale = this.workspace.locale;
-                                this.connection_form.open_for(locale, None, window, cx);
-                                cx.notify();
-                            })),
+                        div()
+                            .flex_shrink_0()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .child(
+                                Button::new("new-connection-btn")
+                                    .xsmall()
+                                    .primary()
+                                    .icon(IconName::Plus)
+                                    .label(locale.new_btn())
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        let locale = this.workspace.locale;
+                                        this.connection_form.open_for(locale, None, window, cx);
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("collapse-sidebar-btn")
+                                    .xsmall()
+                                    .ghost()
+                                    .icon(IconName::ChevronLeft)
+                                    .tooltip("收起侧边栏")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.toggle_sidebar(cx);
+                                    })),
+                            ),
                     ),
             )
             // Real-time search box for databases and tables
@@ -191,10 +219,14 @@ impl DbmApp {
                                                 .gap_1p5()
                                                 .min_w_0()
                                                 .child(
-                                                    div()
-                                                        .text_xs()
-                                                        .text_color(cx.theme().muted_foreground)
-                                                        .child(if is_collapsed { "▸" } else { "▾" }),
+                                                    Icon::new(if is_collapsed {
+                                                        IconName::ChevronRight
+                                                    } else {
+                                                        IconName::ChevronDown
+                                                    })
+                                                    .size(px(13.))
+                                                    .flex_shrink_0()
+                                                    .text_color(cx.theme().muted_foreground),
                                                 )
                                                 .child(
                                                     div()

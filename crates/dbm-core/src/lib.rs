@@ -25,13 +25,15 @@ pub use params::{
     ExplainInsight, ExplainWarningKind, analyze_explain_result, extract_sql_params,
     parse_sql_error_line, substitute_sql_params,
 };
-pub use safety::{SqlRisk, analyze_sql_risk};
+pub use safety::{AgentSqlViolation, SqlRisk, analyze_sql_risk, validate_agent_readonly_sql};
 pub use storage::{
-    AppSettings, Bookmark, BookmarkKind, BookmarkStore, ConnectionStore, MetadataCache,
-    MetadataCacheStore, PersistedTab, QueryHistoryEntry, QueryHistoryStore, SecretStore,
-    SessionStore, SettingsStore, SnippetStore, SqlSnippet, WorkspaceSession, default_secret_store,
-    delete_keychain_password, export_connections_sanitized_json, export_query_result_csv,
-    export_sql_file, parse_imported_connections_json,
+    AI_API_KEY_ACCOUNT, AiContextAttachment, AiContextKind, AiConversation, AiConversationStore,
+    AiSettings, AiStoredMessage, AppSettings, Bookmark, BookmarkKind, BookmarkStore,
+    ConnectionStore, MetadataCache, MetadataCacheStore, PersistedTab, QueryHistoryEntry,
+    QueryHistoryStore, SecretStore, SessionStore, SettingsStore, SnippetStore, SqlSnippet,
+    WorkspaceSession, default_secret_store, delete_ai_api_key, delete_keychain_password,
+    export_connections_sanitized_json, export_query_result_csv, export_sql_file, load_ai_api_key,
+    parse_imported_connections_json, save_ai_api_key,
 };
 pub use tools::{
     ColumnStats, ErRelation, RedisKeyGroup, TableDumpOptions, build_table_dump_sql,

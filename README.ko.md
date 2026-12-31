@@ -5,11 +5,11 @@
 <h1 align="center">ControlDB</h1>
 
 <p align="center">
-  <strong>100% Pure Rust + GPUI</strong> 기반으로 구축된 고성능 네이티브 크로스플랫폼 데이터베이스 및 데이터 웨어하우스 관리 도구
+  <strong>100% Pure Rust + GPUI</strong> 기반으로 구축된 고성능 네이티브 크로스플랫폼 데이터베이스 및 데이터 웨어하우스 관리 도구 (<strong>AI SQL Agent</strong> 내장)
 </p>
 
 <p align="center">
-  <code>Rust 2024 Edition</code> · <code>GPUI GPU 가속 렌더링</code> · <code>Apache-2.0</code> · <code>macOS</code> · <code>Linux</code> · <code>Windows</code>
+  <code>Rust 2024 Edition</code> · <code>GPUI GPU 가속 렌더링</code> · <code>AI SQL Agent 내장</code> · <code>Apache-2.0</code> · <code>macOS</code> · <code>Linux</code> · <code>Windows</code>
 </p>
 
 <p align="center">
@@ -23,37 +23,36 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><strong>다운로드 v0.2.0</strong></a> ·
-  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-macos-aarch64.dmg">macOS (Apple Silicon)</a> ·
-  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-macos-x86_64.dmg">macOS (Intel)</a> ·
-  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-linux-amd64.deb">Linux (.deb)</a> ·
-  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-linux-x86_64.tar.gz">Linux (.tar.gz)</a> ·
-  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-windows-x86_64.zip">Windows (.zip)</a>
+  <a href="../../releases/latest"><strong>다운로드 v0.3.0</strong></a> ·
+  <a href="../../releases/download/v0.3.0/ControlDB-0.3.0-macos-aarch64.dmg">macOS (Apple Silicon)</a> ·
+  <a href="../../releases/download/v0.3.0/ControlDB-0.3.0-macos-x86_64.dmg">macOS (Intel)</a> ·
+  <a href="../../releases/download/v0.3.0/ControlDB-0.3.0-linux-amd64.deb">Linux (.deb)</a> ·
+  <a href="../../releases/download/v0.3.0/ControlDB-0.3.0-linux-x86_64.tar.gz">Linux (.tar.gz)</a> ·
+  <a href="../../releases/download/v0.3.0/ControlDB-0.3.0-windows-x86_64.zip">Windows (.zip)</a>
 </p>
 
 ---
 
 ## 화면 미리보기
 
-| 새 연결 · 7개 엔진을 한 곳에서 | 쿼리 작업 공간 · SQL부터 내보내기까지 |
+| AI SQL Agent · 자동 쿼리 실행 및 구조화 분석 | AI 어시스턴트 · 크로스 연결 및 편집기 양방향 협업 |
 | :---: | :---: |
-| <img src="crates/dbm-app/assets/screenshots/01-connection.png" alt="New connection" width="480" /> | <img src="crates/dbm-app/assets/screenshots/02-query.png" alt="Query workspace" width="480" /> |
-| 비주얼 테이블 디자이너 · DDL 없이 스키마 변경 | ER 다이어그램 · 외래 키와 이름 기반 추론 |
-| <img src="crates/dbm-app/assets/screenshots/03-table-designer.png" alt="Table designer" width="480" /> | <img src="crates/dbm-app/assets/screenshots/04-er-diagram.png" alt="ER diagram" width="480" /> |
+| <img src="crates/dbm-app/assets/screenshots/05-ai-analysis.png" alt="AI SQL Agent data analysis" width="480" /> | <img src="crates/dbm-app/assets/screenshots/06-ai-capabilities.png" alt="AI assistant capabilities" width="480" /> |
+| 쿼리 작업 공간 · SQL부터 내보내기까지 | 비주얼 테이블 디자이너 · DDL 없이 스키마 변경 |
+| <img src="crates/dbm-app/assets/screenshots/02-query.png" alt="Query workspace" width="480" /> | <img src="crates/dbm-app/assets/screenshots/03-table-designer.png" alt="Table designer" width="480" /> |
 
 ### Electron 기반 클라이언트와의 차이
 
-| 항목 | ControlDB | 일반적인 Electron 클라이언트 |
+| 항목 | ControlDB(네이티브 GPUI) | 일반적인 Electron 클라이언트 |
 | :--- | :--- | :--- |
 | 실행 후 메모리 안정화까지 | **0.85초** | 2.8초 |
-| 유휴 물리 메모리 | **80 MB** | 420 MB |
+| 유휴 물리 메모리(단일 탭) | **76.3 MB**(`MALLOC` 할당 **28.7 MB**) | 420 MB |
+| 1,000행 쿼리 탭 × 9 | **119.6 MB** | — |
 | DMG 크기 | **18.9 MB** | 110 MB |
 | 100만 행 스크롤 | **120 FPS** | 45 FPS |
 | 유휴 CPU | **0.6%** | 3.5% |
 
-쿼리 탭 20개와 운영 연결 3개를 동시에 열어도 팬은 거의 돌지 않습니다. 용량이 줄어든 대신 기능이 빠진 것은 아닙니다.
-
-> ControlDB 열의 실행·메모리·DMG 크기·CPU는 macOS arm64 릴리스 빌드 실측값(연결 없음·유휴 상태)이며, 스크롤 FPS와 Electron 열은 참고값입니다.
+> ControlDB 열의 실행·메모리·DMG 크기·CPU는 macOS arm64 릴리스 빌드 실측값(활성 상태 보기 `phys_footprint` 기준)이며, 스크롤 FPS와 Electron 열은 참고값입니다. 안정 상태 `76.3 MB`에는 `MALLOC` 힙(실할당 `28.7 MB`, 단편화 포함 `34.2 MB`), `IOSurface`(`12.1 MB`), Metal 그래픽 버퍼(`10.2 MB`) 등이 포함되며, 활성 렌더링 시 `IOSurface` 삼중 버퍼링으로 약 `48 MB`까지 올라갈 수 있습니다.
 
 ## 지원 데이터베이스 및 데이터 웨어하우스
 
@@ -69,27 +68,35 @@
 
 ## 화면 상세
 
-### 1. 새 연결
+### 1. AI SQL Agent — 자동 쿼리 실행 및 데이터 분석
 
-![새 연결](crates/dbm-app/assets/screenshots/01-connection.png)
+![AI SQL Agent 데이터 분석](crates/dbm-app/assets/screenshots/05-ai-analysis.png)
 
-- **7개 엔진 아이콘**: MySQL, PostgreSQL, Hologres, Doris, Redis, SQLite, Access.
-- **연결 이름과 그룹**: 테스트/운영 환경을 분리해 관리하고, 사이드바에서 DB와 테이블을 바로 검색합니다.
-- **지정 DB는 선택 사항**: 쉼표로 여러 DB를 지정하거나 비워 두면 모든 DB와 컬럼을 백그라운드로 불러옵니다.
-- **보안 설정도 같은 폼**: TLS/SSL, SSH 터널, 읽기 전용 모드, DEV / STAGING / PROD 태그를 지원하며 저장 전에 연결 테스트를 할 수 있습니다.
-- **연결 트리**: 자주 쓰는 테이블에 별표를 붙이고, 연결 갱신·수정·삭제도 그 자리에서 처리합니다.
+- **다단계 읽기 전용 SQL 자동 실행**: 자연어 요청에 따라 `SHOW TABLES` / `DESCRIBE` / `SHOW INDEX` / `SELECT` 조인·집계를 자동으로 계획·실행하고, 접을 수 있는 실행 추적과 총 소요 시간을 표시합니다.
+- **네이티브 Markdown 렌더링**: SSE 스트리밍으로 표, 목록, 제목, 인라인 코드, 코드 블록을 바로 렌더링하며 드래그 선택·복사 및 SQL 블록 원클릭 액션을 지원합니다.
+- **대용량 테이블 보호 및 타임아웃 제어**: 대용량 테이블은 인덱스와 행 수를 먼저 확인해 샘플링/경량 쿼리를 우선하며, 쿼리당 25초 타임아웃과 즉시 중지 버튼을 제공합니다.
+- **오른쪽 빠른 이동 눈금 및 질문 히스토리**: 대화 사이드바 오른쪽 눈금에 마우스를 올리면 질문 목록 팝업이 열려 원하는 턴으로 즉시 이동할 수 있습니다.
 
-### 2. 쿼리 작업 공간
+### 2. AI 어시스턴트 — 크로스 연결·편집기 협업·쓰기 승인
+
+![AI 어시스턴트 기능 개요](crates/dbm-app/assets/screenshots/06-ai-capabilities.png)
+
+- **크로스 연결 및 활성 스키마 인식**: 사용 가능한 모든 연결과 현재 DB의 테이블 목록을 자동 인식하며, 입력창 컨텍스트 스위처로 연결/DB를 바꾸거나 다른 연결의 조회를 직접 지시할 수 있습니다.
+- **SQL 편집기 양방향 협업**: 현재 편집기 전체 내용이나 선택 영역을 읽어 오류 진단·최적화를 수행하고, 생성된 SQL을 편집기에 추가·커서 위치 삽입·대체하거나 바로 실행할 수 있습니다.
+- **쓰기/DDL 사용자 승인**: `INSERT` / `UPDATE` / `DELETE` / `DDL` 작업은 자동 실행하지 않고 승인 카드에서 일시 중지되며, 명확한 승인 후에만 실행됩니다(읽기 전용 연결에서는 엄격히 차단).
+- **OpenAI 호환 프로토콜 및 안전한 키 보관**: 모든 OpenAI 호환 API(사용자 지정 Base URL·모델명)를 지원하며 API Key는 OS Keychain에 안전하게 저장됩니다.
+
+### 3. 쿼리 작업 공간
 
 ![쿼리 작업 공간](crates/dbm-app/assets/screenshots/02-query.png)
 
-- **탭별 독립 연결**: 각 탭이 자체 연결과 현재 DB를 유지하며 오른쪽 상단 툴바에서 전환합니다.
-- **세 가지 실행 방식**: 전체 실행(`⌘+↵`), 커서 위치 문장만 실행, `EXPLAIN` 실행 계획 보기.
+- **탭별 독립 연결 및 AI 사이드바**: 각 탭이 자체 연결과 현재 DB를 유지하며, 상단 툴바에서 연결 전환과 오른쪽 AI 사이드바 토글·크기 조절을 바로 수행합니다.
+- **세 가지 실행 방식 및 행 거터 실행**: 전체 실행(`⌘+↵`), 커서 위치 문장만 실행(행 번호 옆 실행 버튼 포함), `EXPLAIN` 실행 계획 보기.
 - **SQL 없이 필터링**: 편집기 위의 서버 측 `WHERE` / `ORDER BY`와 현재 결과 행용 빠른 필터를 제공합니다.
-- **정렬과 내보내기**: 열 머리글 클릭으로 정렬하고, 상태 표시줄에서 소요 시간과 페이지를 확인한 뒤 CSV / JSON / SQL / Excel로 내보냅니다.
+- **정렬·컬럼 통계·내보내기**: 열 머리글 클릭으로 정렬하고, 선택 열의 실시간 통계(행 수, NULL, 합계, 평균 등)를 확인한 뒤 CSV / JSON / SQL / Excel로 내보냅니다.
 - **메타데이터 비동기 동기화**: 연결 직후 바로 SQL을 입력할 수 있고 테이블·컬럼 자동 완성은 백그라운드에서 따라옵니다.
 
-### 3. 테이블 디자이너
+### 4. 테이블 디자이너
 
 ![테이블 디자이너](crates/dbm-app/assets/screenshots/03-table-designer.png)
 
@@ -97,15 +104,12 @@
 - **상세 컬럼 속성**: 기본값 바로가기(`NULL` / `0` / `''` / `CURRENT_TIMESTAMP`), UNSIGNED, ZEROFILL, 타임스탬프 자동 갱신, 문자셋, 정렬 규칙.
 - **5개 탭**: 필드 / 인덱스 / 외래 키 / 옵션 / SQL 미리보기. `⌘S`로 저장하며 새 테이블과 `ALTER TABLE` 증분 변경 모두 다룹니다.
 
-### 4. ER 다이어그램
-
-![ER 다이어그램](crates/dbm-app/assets/screenshots/04-er-diagram.png)
-
-- **테이블별 카드**: 컬럼명과 타입을 한눈에 보여 주고 제목에 테이블 수와 관계 수를 표시합니다.
-- **외래 키 + 이름 기반 추론**: 오른쪽 패널에 관계 목록을 정리하고 추론 항목을 표시하므로 외래 키가 없는 기존 데이터베이스도 관계를 파악할 수 있습니다.
-
 ## 핵심 기능
 
+- **내장 AI SQL Agent 사이드바**:
+  - **자동 탐색 및 구조화 분석**: 자연어 질문으로 다단계 읽기 전용 쿼리를 자동 실행하고, 접이식 실행 추적과 네이티브 Markdown 표·결론을 스트리밍으로 표시합니다(대용량 테이블 보호 및 25초 타임아웃 포함).
+  - **안전한 쓰기 승인 및 크로스 연결**: `INSERT` / `UPDATE` / `DELETE` / `DDL`은 승인 카드에서 일시 중지되며(읽기 전용 연결 차단), 크로스 연결 조회 및 활성 DB 스키마 인식을 지원합니다.
+  - **편집기 양방향 협업 및 대화 관리**: SQL 편집기/선택 영역 읽기, 추가·삽입·대체·실행, 다중 대화 기록 영속화, 즉시 중지, 오른쪽 빠른 이동 눈금, 모든 OpenAI 호환 API(OS Keychain 키 저장)를 지원합니다.
 - **탭별 독립 연결 컨텍스트**: 각 쿼리 탭이 독립적인 데이터베이스 연결과 현재 DB를 유지하며, 상단 툴바에서 빠르게 전환해 여러 환경을 동시에 안전하게 작업할 수 있습니다.
 - **세션 상태 영속화**: 열린 쿼리 탭, SQL 내용, 연결/DB 바인딩, 고정된 데이터베이스, 패널 레이아웃을 자동 저장해 재실행 시 그대로 복원합니다.
 - **프로덕션급 보안 및 복원력**:
@@ -126,15 +130,44 @@
   - **액센트 테마 및 사용자 지정 배경 이미지**: 라이트/다크 모드, 8가지 엄선된 테마 색상(기본, 블루, 인디고, 바이올렛, 에메랄드, 틸, 로즈, 앰버), 로컬 배경 이미지 업로드(투명도·밝기 조절 및 반투명 글래스 패널) 지원.
   - **크로스플랫폼 네이티브 경험**: macOS 네이티브 메뉴 바, Linux / Windows 창 내부 메뉴 바 및 3개 플랫폼 네이티브 파일 선택기.
 
+## 단축키
+
+macOS의 `Cmd`와 Windows/Linux의 `Ctrl`을 모두 지원합니다:
+
+| 단축키 | 기능 |
+| :--- | :--- |
+| `Cmd/Ctrl + Enter` | SQL 실행(선택 영역이 있으면 선택 영역) |
+| `Cmd/Ctrl + Shift + Enter` | 커서 위치의 문장 실행 |
+| `Alt + Cmd + E` | 실행 계획(`EXPLAIN`) 보기 |
+| `Cmd/Ctrl + Z` | 실행 취소(프로그램 편집 및 선택 영역 포함) |
+| `Cmd/Ctrl + Shift + Z` / `Cmd/Ctrl + Y` | 다시 실행 |
+| `Cmd/Ctrl + D` | 현재 줄 또는 선택 영역 복제 |
+| `Cmd/Ctrl + Shift + K` | 현재 줄 / 선택 줄 삭제 |
+| `Cmd/Ctrl + L` | 현재 줄 선택 |
+| `Alt + ↑ / ↓` | 현재 줄(또는 선택 줄) 위/아래로 이동 |
+| `Cmd/Ctrl + /` | 현재 줄 / 선택 줄 `-- ` 주석 토글 |
+| `Cmd/Ctrl + Shift + U` / `Cmd/Ctrl + Alt + U` | 선택 영역(또는 전체) 대문자 / 소문자 변환 |
+| `Cmd/Ctrl + Shift + F` | SQL 포맷 |
+| `Cmd/Ctrl + F` | 찾기 및 바꾸기 |
+| `Cmd/Ctrl + S` | 테이블 디자인 저장 / 스테이지 변경 적용 / SQL 내보내기 |
+| `Cmd/Ctrl + K` | 전역 빠른 검색 |
+| `Cmd/Ctrl + T` / `Cmd/Ctrl + W` | 새 탭 / 현재 탭 닫기 |
+| `Cmd/Ctrl + 1–9` | 탭 빠른 전환 |
+| `Cmd/Ctrl + Shift + D` | 현재 탭 북마크 |
+| `Cmd/Ctrl + B` / `Cmd/Ctrl + R` / `Cmd/Ctrl + ,` | 사이드바 토글 / 연결 새로고침 / 설정 |
+| `Cmd/Ctrl + C` / `Shift + C` / `A` | 결과 그리드: 복사 / 헤더 포함 복사 / 전체 선택 |
+
 ## 성능
 
-**콜드 스타트·유휴 물리 메모리·DMG 크기·유휴 CPU** 4항은 macOS arm64 릴리스 빌드 실측값입니다(Apple Silicon, 연결 없는 유휴 상태, `footprint` 및 `/usr/bin/time -l`로 측정). 나머지는 일반적인 환경에서의 참고 수치이며, 직접 측정한 결과의 PR을 환영합니다.
+**콜드 스타트·메모리 분석(활성 상태 보기 / `vmmap`)·DMG 크기·유휴 CPU**는 macOS arm64 릴리스 빌드 실측값입니다(Apple Silicon, macOS 15.6, 1280×800 Retina 창). 나머지는 일반적인 환경에서의 참고 수치이며 하드웨어·네트워크·데이터 크기에 따라 달라집니다. 직접 측정한 결과의 PR을 환영합니다.
 
 | 항목 | ControlDB | 설명 |
 | :--- | :--- | :--- |
 | 콜드 스타트 → 메모리 안정화 | **0.85초** | 실측 0.82~0.86초, footprint 안정화까지 |
-| 유휴 물리 메모리 | **80 MiB** | footprint 79~80 MiB, 최대 RSS 130.3 MiB |
-| 탭 다수 사용 시 메모리 | **132 MB** | 연결 3개 + 쿼리 탭 20개 |
+| 유휴 물리 메모리(안정 상태) | **76.3 MB** | `vmmap` `Physical footprint` 76.3 MB(최대 102.0 MB), 단일 탭 10분 실행 후 |
+| Rust 힙 메모리(`vmmap`) | **28.7 MB** | `MALLOC` 실할당 28.7 MB(`DIRTY+SWAP` 34.2 MB, 단편화율 16%; 시작 직후 18.1 MB) |
+| 빈 쿼리 탭 × 9 | **102.4 MB** | 단일 `tree-sitter-sql` 에디터 공유, 7 스레드 |
+| 1,000행 쿼리 탭 × 9 | **119.6 MB** | 탭당 1,000행 × 15열(9,000행 증가분 약 **+17.2 MB** / 1.9 MB/천 행), 10 스레드 |
 | DMG 크기 | **18.9 MB** | 19,813,716 B, 실행 파일 54.5 MiB |
 | 유휴 CPU | **0.6%** | 14초 평균, 시작 시 CPU 시간 0.20초 |
 | 111개 테이블 메타데이터 로드 | **0.9초** | 컬럼 자동 완성은 백그라운드 동기화 |
@@ -149,8 +182,14 @@
 | 증분 DDL 생성 | **< 2 ms** | 디자이너에서 실시간 미리보기 |
 | ER 추론 (100개 테이블) | **< 150 ms** | 외래 키 + 명명 규칙 |
 
+**메모리 구성 설명(`vmmap -summary`, 10분 실행 후 안정 상태 `Physical footprint` = 76.3 MB, 최대 102.0 MB; `DIRTY` 9.4 MB + `SWAPPED` 66.9 MB):**
 
-**ControlDB**는 Electron / WebView의 메모리 점유와 구동 지연을 없애고, Rust 비동기 드라이버와 GPUI GPU 가속 렌더링을 직접 채택하여 개발과 데이터 엔지니어링을 위한 가볍고 쾌적한 네이티브 통합 워크벤치를 제공합니다.
+- **`MALLOC_*` (34.2 MB / 실할당 28.7 MB, 44.8%)**: ControlDB의 모든 Rust 메모리(GPUI, 제한된 Tokio 런타임, 드라이버 풀, `tree-sitter-sql` 에디터, 메타데이터, 탭 상태; 단편화율 16%).
+- **`IOSurface` (12.1 MB, 15.9%)**: 안정 상태의 창 캔버스(소형/회수된 서피스 11개; 활성 렌더링 시 Retina `CAMetalLayer` 삼중 버퍼 4장으로 약 48.1 MB).
+- **`IOAccelerator (graphics)` (10.2 MB, 13.4%)** 및 **`CG image` (8.4 MB, 11.0%)**: Metal 텍스처 아틀라스/정점 버퍼와 이미지 캐시.
+- **`CoreUI` / `CoreAnimation` / 시스템 dylib 등 (~11.4 MB, 14.9%)**.
+
+중간 계층이 없습니다. Rust 비동기 드라이버가 데이터베이스에 직접 연결되고 GPUI가 GPU에서 UI를 합성하며, 모든 쿼리 탭이 단일 `tree-sitter-sql` 에디터를 공유합니다. 결과 집합은 `Arc`로 제로카피 공유되고 가상 스크롤로 표시되며, 가져오기/내보내기는 WebView·GC·추가 IPC 없이 스트리밍으로 처리됩니다.
 
 ## 프로젝트 구조
 
@@ -172,9 +211,9 @@ dbm/
     │       ├── main.rs                # 진입점 및 윈도우 초기화
     │       ├── i18n/                  # JSON 다국어 엔진 및 커스텀 언어 팩 로더
     │       ├── runtime/               # Tokio 비동기 런타임 브리지
-    │       ├── services/              # 자동 재연결 드라이버 풀, SSH 터널, SQL 자동 완성, 네이티브 파일 다이얼로그
+    │       ├── services/              # AI Agent 클라이언트, 자동 재연결 드라이버 풀, SSH 터널, SQL 자동 완성, 네이티브 파일 다이얼로그
     │       ├── state/                 # 워크스페이스 및 쿼리 실행 상태
-    │       └── ui/                    # 역할별 UI 모듈(워크스페이스, 테마·배경, 덤프 모달, 디자이너 등)
+    │       └── ui/                    # 역할별 UI 모듈(워크스페이스, AI 사이드바, 테마·배경, 덤프 모달, 디자이너 등)
     └── drivers/                       # 독립 데이터베이스 드라이버 크레이트
         ├── dbm-mysql/                 # MySQL / Apache Doris
         ├── dbm-postgres/              # PostgreSQL / Hologres
@@ -185,15 +224,15 @@ dbm/
 
 ## 다운로드
 
-아래 링크에서 **v0.2.0** 플랫폼별 패키지를 바로 다운로드할 수 있습니다(이전 버전 및 `SHA256SUMS.txt`는 [**전체 릴리스**](../../releases) 참조):
+아래 링크에서 **v0.3.0** 플랫폼별 패키지를 바로 다운로드할 수 있습니다(이전 버전 및 `SHA256SUMS.txt`는 [**전체 릴리스**](../../releases) 참조):
 
 | 플랫폼 | 직접 다운로드 | 참고 |
 | :--- | :--- | :--- |
-| **macOS (Apple Silicon)** | [`ControlDB-0.2.0-macos-aarch64.dmg`](../../releases/download/v0.2.0/ControlDB-0.2.0-macos-aarch64.dmg) | Apple M 시리즈 (Gatekeeper 차단 시 `xattr -cr /Applications/ControlDB.app` 실행) |
-| **macOS (Intel)** | [`ControlDB-0.2.0-macos-x86_64.dmg`](../../releases/download/v0.2.0/ControlDB-0.2.0-macos-x86_64.dmg) | Intel Mac |
-| **Linux (Debian / Ubuntu)** | [`ControlDB-0.2.0-linux-amd64.deb`](../../releases/download/v0.2.0/ControlDB-0.2.0-linux-amd64.deb) | x86_64, `sudo dpkg -i`로 설치 |
-| **Linux (포터블)** | [`ControlDB-0.2.0-linux-x86_64.tar.gz`](../../releases/download/v0.2.0/ControlDB-0.2.0-linux-x86_64.tar.gz) | x86_64, 압축 해제 후 `./install.sh` 또는 `ControlDB` 실행 |
-| **Windows (x86_64)** | [`ControlDB-0.2.0-windows-x86_64.zip`](../../releases/download/v0.2.0/ControlDB-0.2.0-windows-x86_64.zip) | 포터블 버전 — 압축 해제 후 `ControlDB.exe` 실행 |
+| **macOS (Apple Silicon)** | [`ControlDB-0.3.0-macos-aarch64.dmg`](../../releases/download/v0.3.0/ControlDB-0.3.0-macos-aarch64.dmg) | Apple M 시리즈 (Gatekeeper 차단 시 `xattr -cr /Applications/ControlDB.app` 실행) |
+| **macOS (Intel)** | [`ControlDB-0.3.0-macos-x86_64.dmg`](../../releases/download/v0.3.0/ControlDB-0.3.0-macos-x86_64.dmg) | Intel Mac |
+| **Linux (Debian / Ubuntu)** | [`ControlDB-0.3.0-linux-amd64.deb`](../../releases/download/v0.3.0/ControlDB-0.3.0-linux-amd64.deb) | x86_64, `sudo dpkg -i`로 설치 |
+| **Linux (포터블)** | [`ControlDB-0.3.0-linux-x86_64.tar.gz`](../../releases/download/v0.3.0/ControlDB-0.3.0-linux-x86_64.tar.gz) | x86_64, 압축 해제 후 `./install.sh` 또는 `ControlDB` 실행 |
+| **Windows (x86_64)** | [`ControlDB-0.3.0-windows-x86_64.zip`](../../releases/download/v0.3.0/ControlDB-0.3.0-windows-x86_64.zip) | 포터블 버전 — 압축 해제 후 `ControlDB.exe` 실행 |
 
 ## 빠른 시작
 

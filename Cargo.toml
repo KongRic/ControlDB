@@ -7,7 +7,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 license = "Apache-2.0"
 
@@ -29,3 +29,10 @@ uuid = { version = "1", features = ["v4", "serde"] }
 # while keeping workspace crates fast to recompile incrementally.
 [profile.dev.package."*"]
 opt-level = 3
+
+# Lean, fast release builds: cross-crate dead-code elimination, stripped symbols, and no unwind tables.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

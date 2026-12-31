@@ -14,7 +14,7 @@ impl DbmApp {
         };
         let tab_id = tab.id;
         let (full_sql, sel_range) = {
-            let ed = tab.sql_editor.read(cx);
+            let ed = self.sql_editor.read(cx);
             (ed.value().to_string(), ed.selected_range())
         };
 
@@ -238,8 +238,10 @@ impl DbmApp {
             tab.result_filter.clear();
             tab.pagination = None;
             tab.query_state = QueryExecutionState::Running;
+            tab.query_started_at = Some(std::time::Instant::now());
             tab.status_message = Some(locale.status_running_sql().into());
         }
+        self.start_query_timer_tick(tab_id, window, cx);
         self.result_filter_input
             .update(cx, |inp, cx| inp.set_value("", window, cx));
         cx.notify();
@@ -254,8 +256,9 @@ impl DbmApp {
         let cancelled_in_cancel = cancelled.clone();
         cx.spawn_in(window, async move |this, cx| {
             let outcome = spawn_tokio(async move {
-                let mut results = Vec::with_capacity(statements.len());
-                for stmt in statements {
+                let total = statements.len();
+                let mut results = Vec::with_capacity(total);
+                for (idx, stmt) in statements.into_iter().enumerate() {
                     let res = tokio::select! {
                         _ = async {
                             let _ = (&mut cancel_rx).await;
@@ -268,7 +271,7 @@ impl DbmApp {
                             if cancelled.load(Ordering::Relaxed) {
                                 return Err(DbmError::Query("QUERY_CANCELLED".into()));
                             }
-                            out?
+                            out.map_err(|e| DbmError::Query(format!("[#{}/{}] {e}", idx + 1, total)))?
                         }
                     };
                     results.push(res);
@@ -281,11 +284,14 @@ impl DbmApp {
                 let locale = this.workspace.locale;
                 if let Some(tab) = this.tab_by_id_mut(tab_id) {
                     tab.cancel_tx = None;
+                    tab.query_started_at = None;
                 }
                 match outcome {
                     Ok(results) => {
                         let total_ms: u128 = results.iter().map(|r| r.elapsed_ms).sum();
                         this.record_history(conn_name, active_db, joined_sql, total_ms, true);
+                        let results: Vec<Arc<QueryResult>> =
+                            results.into_iter().map(Arc::new).collect();
                         if let Some(first) = results.first().cloned() {
                             let summary = if first.is_tabular() {
                                 locale.status_tabular_summary(
@@ -434,8 +440,10 @@ impl DbmApp {
             tab.result_sort = None;
             tab.result_filter.clear();
             tab.query_state = QueryExecutionState::Running;
+            tab.query_started_at = Some(std::time::Instant::now());
             tab.status_message = Some(locale.status_running_sql().into());
         }
+        self.start_query_timer_tick(tab_id, window, cx);
         self.result_filter_input
             .update(cx, |inp, cx| inp.set_value("", window, cx));
         cx.notify();
@@ -469,6 +477,7 @@ impl DbmApp {
                 let locale = this.workspace.locale;
                 if let Some(tab) = this.tab_by_id_mut(tab_id) {
                     tab.cancel_tx = None;
+                    tab.query_started_at = None;
                 }
                 match outcome {
                     Ok(mut result) => {
@@ -518,8 +527,10 @@ impl DbmApp {
                             )
                         };
 
+                        result.rows.shrink_to_fit();
+                        let result = Arc::new(result);
                         if let Some(tab) = this.tab_by_id_mut(tab_id) {
-                            tab.result_sets = vec![result.clone()];
+                            tab.result_sets = vec![Arc::clone(&result)];
                             tab.active_result_index = 0;
                             tab.pagination = next_pagination;
                             tab.status_message = Some(summary);
@@ -551,6 +562,37 @@ impl DbmApp {
                 }
                 cx.notify();
             });
+        })
+        .detach();
+    }
+
+    fn start_query_timer_tick(
+        &self,
+        tab_id: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                spawn_tokio(async {
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await
+                })
+                .await;
+                let keep_going = this
+                    .update_in(cx, |this, _, cx| {
+                        let still_running = this.tabs.iter().any(|t| {
+                            t.id == tab_id && matches!(t.query_state, QueryExecutionState::Running)
+                        });
+                        if still_running {
+                            cx.notify();
+                        }
+                        still_running
+                    })
+                    .unwrap_or(false);
+                if !keep_going {
+                    break;
+                }
+            }
         })
         .detach();
     }
@@ -593,7 +635,7 @@ impl DbmApp {
         };
         let tab_id = tab.id;
         let (full_sql, caret) = {
-            let ed = tab.sql_editor.read(cx);
+            let ed = self.sql_editor.read(cx);
             (ed.value().to_string(), ed.selected_range().end)
         };
         let Some(stmt) = statement_at_caret(&full_sql, caret) else {
@@ -633,11 +675,25 @@ impl DbmApp {
             cx.notify();
             return;
         };
-        let (full_sql, caret) = {
-            let ed = tab.sql_editor.read(cx);
-            (ed.value().to_string(), ed.selected_range().end)
+        let (full_sql, sel_range) = {
+            let ed = self.sql_editor.read(cx);
+            (ed.value().to_string(), ed.selected_range())
         };
-        let stmt = statement_at_caret(&full_sql, caret)
+        let selected_fragment = if sel_range.start != sel_range.end {
+            let (lo, hi) = if sel_range.start <= sel_range.end {
+                (sel_range.start, sel_range.end)
+            } else {
+                (sel_range.end, sel_range.start)
+            };
+            full_sql
+                .get(lo..hi)
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        } else {
+            None
+        };
+        let stmt = selected_fragment
+            .or_else(|| statement_at_caret(&full_sql, sel_range.end))
             .unwrap_or_else(|| full_sql.trim().to_string());
         if stmt.is_empty() {
             self.workspace.status_message = Some(self.workspace.locale.status_sql_empty().into());
@@ -657,9 +713,10 @@ impl DbmApp {
             return;
         }
         let replace = self.replace_input.read(cx).value().to_string();
-        let Some(ed) = self.active_tab().map(|t| t.sql_editor.clone()) else {
+        if self.active_tab().is_none() {
             return;
-        };
+        }
+        let ed = self.sql_editor.clone();
         let raw = ed.read(cx).value().to_string();
         let count = raw.matches(&find).count();
         if count == 0 {
@@ -709,9 +766,13 @@ impl DbmApp {
         let sql = cfg
             .kind
             .preview_query_filtered(&database, &table, where_opt, order_opt);
-        if let Some(ed) = self.active_tab().map(|t| t.sql_editor.clone()) {
-            ed.update(cx, |s, cx| s.set_value(sql.clone(), window, cx));
+        if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
+            tab.sql_text = sql.clone();
+            tab.sql_cursor = 0;
         }
+        self.syncing_sql_editor = true;
+        self.sql_editor.update(cx, |s, cx| s.set_value(sql.clone(), window, cx));
+        self.syncing_sql_editor = false;
         let page_size = self.settings.default_page_size;
         self.execute_sql_page(tab_id, sql, Some(database), 1, page_size, window, cx);
     }

@@ -25,7 +25,11 @@ fn format_stat_num(v: f64) -> String {
 }
 
 impl DbmApp {
-    pub(crate) fn render_sql_workspace(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_sql_workspace(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let locale = self.workspace.locale;
         let active_tab_id = self.active_tab_id;
         let is_designer_tab = self.active_tab().is_some_and(|t| t.designer.is_some());
@@ -44,6 +48,7 @@ impl DbmApp {
 
         let (
             is_running,
+            running_elapsed_s,
             has_tabular_result,
             is_writable_table_tab,
             staged_count,
@@ -52,6 +57,12 @@ impl DbmApp {
             tab_status,
         ) = if let Some(tab) = self.active_tab() {
             let running = matches!(tab.query_state, QueryExecutionState::Running);
+            let elapsed_s = if running {
+                tab.query_started_at
+                    .map(|t| t.elapsed().as_secs_f32())
+            } else {
+                None
+            };
             let tabular = matches!(
                 &tab.query_state,
                 QueryExecutionState::Success(res) if res.is_tabular()
@@ -66,15 +77,16 @@ impl DbmApp {
             };
             (
                 running,
+                elapsed_s,
                 tabular,
                 writable_table,
                 tab.staged_sql.len(),
-                Some(tab.sql_editor.clone()),
+                Some(self.sql_editor.clone()),
                 tab.pagination.as_ref().filter(|p| p.enabled).cloned(),
                 tab.status_message.clone(),
             )
         } else {
-            (false, false, false, 0, None, None, None)
+            (false, None, false, false, 0, None, None, None)
         };
 
         let active_conn_id = self.active_tab_connection_id();
@@ -174,6 +186,78 @@ impl DbmApp {
             None
         };
 
+        let editor_add_to_ai_btn = if self.settings.ai.enabled {
+            active_editor.as_ref().and_then(|ed| {
+                let state = ed.read(cx);
+                let sql_val = state.value();
+                let sql: &str = &sql_val;
+                let sel = state.selected_range();
+                let (lo, hi) = if sel.start <= sel.end {
+                    (sel.start.min(sql.len()), sel.end.min(sql.len()))
+                } else {
+                    (sel.end.min(sql.len()), sel.start.min(sql.len()))
+                };
+                if lo >= hi
+                    || !sql.is_char_boundary(lo)
+                    || !sql.is_char_boundary(hi)
+                    || sql[lo..hi].trim().is_empty()
+                {
+                    return None;
+                }
+                let start_line = sql[..lo].bytes().filter(|&b| b == b'\n').count() + 1;
+                let end_line = sql[..hi].bytes().filter(|&b| b == b'\n').count() + 1;
+                let range_label = if start_line == end_line {
+                    format!("L{start_line}")
+                } else {
+                    format!("L{start_line}-{end_line}")
+                };
+                Some(
+                    div()
+                        .id("editor-add-to-ai-btn")
+                        .absolute()
+                        .top(px(14.))
+                        .right(px(18.))
+                        .px_2p5()
+                        .py_1()
+                        .rounded(px(99.))
+                        .border_1()
+                        .border_color(cx.theme().blue.opacity(0.45))
+                        .bg(cx.theme().background)
+                        .shadow_md()
+                        .cursor_pointer()
+                        .hover(|s| s.bg(cx.theme().blue.opacity(0.1)))
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_1p5()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.attach_editor_selection_to_ai(window, cx);
+                            }),
+                        )
+                        .child(
+                            div()
+                                .w(px(6.))
+                                .h(px(6.))
+                                .rounded(px(99.))
+                                .bg(cx.theme().blue),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(cx.theme().foreground)
+                                .whitespace_nowrap()
+                                .child(format!("添加到对话 · {range_label}")),
+                        ),
+                )
+            })
+        } else {
+            None
+        };
+
         let editor_pane = div()
             .relative()
             .size_full()
@@ -186,7 +270,8 @@ impl DbmApp {
                     .as_ref()
                     .map(|ed| Editor::new(ed).size_full().bordered(true)),
             )
-            .children(gutter_run_btn);
+            .children(gutter_run_btn)
+            .children(editor_add_to_ai_btn);
 
         let result_pane = div()
             .size_full()
@@ -195,7 +280,7 @@ impl DbmApp {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .child(self.render_result_panel(cx));
+            .child(self.render_result_panel(window, cx));
 
         let status_text = tab_status
             .or_else(|| self.workspace.status_message.clone())
@@ -229,6 +314,23 @@ impl DbmApp {
                     .items_center()
                     .justify_between()
                     .gap_2()
+                    .when(!self.sidebar_visible, |el| {
+                        el.child(
+                            div()
+                                .pb_1()
+                                .flex_shrink_0()
+                                .child(
+                                    Button::new("expand-sidebar-btn")
+                                        .xsmall()
+                                        .ghost()
+                                        .icon(IconName::ChevronRight)
+                                        .tooltip("展开侧边栏")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.toggle_sidebar(cx);
+                                        })),
+                                ),
+                        )
+                    })
                     .child(
                         div()
                             .id("workspace-tab-strip")
@@ -274,6 +376,13 @@ impl DbmApp {
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.select_tab(tid, window, cx);
                                     }))
+                                    .on_mouse_down(
+                                        MouseButton::Right,
+                                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                                            cx.stop_propagation();
+                                            this.open_tab_context_menu(tid, event.position, cx);
+                                        }),
+                                    )
                                     .child(
                                         div()
                                             .w(px(6.))
@@ -329,6 +438,23 @@ impl DbmApp {
                                     })),
                             ),
                     )
+                    .when(self.settings.ai.enabled, |el| {
+                        let ai_open = self.ai.visible;
+                        el.child(
+                            div()
+                                .pb_1()
+                                .child(
+                                    Button::new("toggle-ai-sidebar-btn")
+                                        .xsmall()
+                                        .when(ai_open, |b| b.outline())
+                                        .when(!ai_open, |b| b.ghost())
+                                        .label(locale.t("ai_sidebar_toggle"))
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.open_ai_assistant(window, cx);
+                                        })),
+                                ),
+                        )
+                    })
             )
             // Colored environment indicator bar for active prod / staging / dev connection
             .when_some(active_conn_env.clone(), |el, env| {
@@ -364,10 +490,15 @@ impl DbmApp {
                                 Button::new("run-sql-btn")
                                     .small()
                                     .primary()
+                                    .when(is_running, |b| b.w(px(124.)))
                                     .label(if is_running {
-                                        locale.running_btn()
+                                        if let Some(secs) = running_elapsed_s {
+                                            format!("{} {:.1}s", locale.running_btn().trim_end_matches("..."), secs)
+                                        } else {
+                                            locale.running_btn().to_string()
+                                        }
                                     } else {
-                                        locale.run_sql_btn()
+                                        locale.run_sql_btn().to_string()
                                     })
                                     .loading(is_running)
                                     .disabled(is_running || active_conn_id.is_none())
@@ -377,13 +508,37 @@ impl DbmApp {
                             )
                             .when(is_running, |el| {
                                 el.child(
-                                    Button::new("stop-sql-btn")
-                                        .small()
-                                        .danger()
-                                        .label(locale.stop_sql_btn())
+                                    div()
+                                        .id("stop-sql-btn")
+                                        .h(px(28.))
+                                        .px_2p5()
+                                        .rounded(px(6.))
+                                        .border_1()
+                                        .border_color(cx.theme().border)
+                                        .bg(cx.theme().background)
+                                        .hover(|s| s.bg(cx.theme().accent))
+                                        .cursor_pointer()
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap_1p5()
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.cancel_active_query(cx);
-                                        })),
+                                        }))
+                                        .child(
+                                            div()
+                                                .w(px(12.))
+                                                .h(px(12.))
+                                                .rounded(px(2.))
+                                                .bg(cx.theme().red),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(cx.theme().foreground)
+                                                .child(locale.stop_sql_btn()),
+                                        ),
                                 )
                             })
                             .when(!is_running && active_conn_id.is_some(), |el| {
@@ -519,9 +674,9 @@ impl DbmApp {
                                     }))
                                     .child(active_conn_label)
                                     .child(
-                                        div()
-                                            .text_color(cx.theme().muted_foreground)
-                                            .child("▾"),
+                                        Icon::new(IconName::ChevronDown)
+                                            .size(px(12.))
+                                            .text_color(cx.theme().muted_foreground),
                                     ),
                             )
                             .child(
@@ -552,9 +707,9 @@ impl DbmApp {
                                     )
                                     .child(active_db_label)
                                     .child(
-                                        div()
-                                            .text_color(cx.theme().muted_foreground)
-                                            .child("▾"),
+                                        Icon::new(IconName::ChevronDown)
+                                            .size(px(12.))
+                                            .text_color(cx.theme().muted_foreground),
                                     ),
                             ),
                     ),
@@ -832,6 +987,11 @@ impl DbmApp {
             .shadow_lg()
             .flex()
             .flex_col()
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                if this.workspace.completions.take().is_some() {
+                    cx.notify();
+                }
+            }))
             .children(
                 matched
                     .items
@@ -879,15 +1039,11 @@ impl DbmApp {
                                     .min_w_0()
                                     .child(
                                         div()
-                                            .w(px(30.))
-                                            .py_0p5()
-                                            .rounded(px(3.))
-                                            .bg(badge_color.opacity(0.15))
-                                            .text_center()
-                                            .text_xs()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(badge_color)
-                                            .child(item.kind.badge()),
+                                            .w(px(6.))
+                                            .h(px(6.))
+                                            .flex_shrink_0()
+                                            .rounded_full()
+                                            .bg(badge_color),
                                     )
                                     .child(
                                         div()
@@ -913,42 +1069,77 @@ impl DbmApp {
         Some(popup)
     }
 
-    fn render_result_panel(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_result_panel(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let locale = self.workspace.locale;
         let Some(tab) = self.active_tab() else {
             return div().flex_1().into_any_element();
         };
 
+        let active_tab_id = tab.id;
         let result_sets_len = tab.result_sets.len();
         let active_result_index = tab.active_result_index;
+        let ai_enabled = self.settings.ai.enabled;
 
         match &tab.query_state {
             QueryExecutionState::Idle => div()
                 .flex_1()
+                .w_full()
                 .min_h_0()
                 .min_w_0()
+                .px_6()
                 .flex()
+                .flex_col()
                 .items_center()
                 .justify_center()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child(locale.idle_hint())
+                .child(
+                    div()
+                        .w_full()
+                        .max_w(px(560.))
+                        .min_w_0()
+                        .text_sm()
+                        .text_center()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(locale.idle_hint()),
+                )
                 .into_any_element(),
 
             QueryExecutionState::Running => div()
                 .flex_1()
+                .w_full()
                 .min_h_0()
                 .min_w_0()
+                .px_6()
                 .flex()
+                .flex_col()
                 .items_center()
                 .justify_center()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child(locale.executing_hint())
+                .child(
+                    div()
+                        .w_full()
+                        .max_w(px(560.))
+                        .min_w_0()
+                        .text_sm()
+                        .text_center()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(locale.executing_hint()),
+                )
                 .into_any_element(),
 
             QueryExecutionState::Error(err) => {
-                let error_line = parse_sql_error_line(err);
+                use std::hash::{Hash as _, Hasher as _};
+                let err_owned = err.clone();
+                let error_line = parse_sql_error_line(&err_owned);
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                err_owned.hash(&mut hasher);
+                let err_key = format!("sql-err-{active_tab_id}-{:x}", hasher.finish());
+                let mut err_sel_order: usize = 0;
+                let err_text_el = self.selectable_text_el(
+                    err_key,
+                    err_owned,
+                    &mut err_sel_order,
+                    window,
+                    cx,
+                );
                 div()
                     .id("sql-error-scroll")
                     .flex_1()
@@ -958,53 +1149,117 @@ impl DbmApp {
                     .py_2p5()
                     .overflow_y_scroll()
                     .bg(cx.theme().background)
+                    .text_xs()
                     .flex()
                     .flex_col()
-                    .gap_1p5()
+                    .gap_1()
                     .child(
                         div()
                             .flex()
                             .flex_row()
                             .items_center()
+                            .justify_between()
                             .gap_2()
                             .child(
                                 div()
-                                    .w(px(6.))
-                                    .h(px(6.))
-                                    .rounded_full()
-                                    .bg(cx.theme().red),
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child(
+                                        div()
+                                            .w(px(6.))
+                                            .h(px(6.))
+                                            .flex_shrink_0()
+                                            .rounded_full()
+                                            .bg(cx.theme().red),
+                                    )
+                                    .child(
+                                        div()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(cx.theme().foreground)
+                                            .child(locale.t("sql_exec_error_badge")),
+                                    )
+                                    .when_some(error_line, |el, line_no| {
+                                        let line_s = line_no.to_string();
+                                        el.child(
+                                            div()
+                                                .text_color(cx.theme().muted_foreground)
+                                                .child("·"),
+                                        )
+                                        .child(
+                                            div()
+                                                .id("sql-error-line-jump")
+                                                .px_1()
+                                                .rounded(px(3.))
+                                                .cursor_pointer()
+                                                .text_color(cx.theme().muted_foreground)
+                                                .hover(|s| {
+                                                    s.bg(cx.theme().accent)
+                                                        .text_color(cx.theme().foreground)
+                                                })
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        this.jump_to_editor_line(
+                                                            line_no, window, cx,
+                                                        );
+                                                    },
+                                                ))
+                                                .child(locale.tf(
+                                                    "sql_error_line_badge",
+                                                    &[("line", &line_s)],
+                                                )),
+                                        )
+                                    }),
                             )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(cx.theme().red)
-                                    .child(locale.t("sql_exec_error_badge")),
-                            )
-                            .when_some(error_line, |el, line_no| {
-                                let line_s = line_no.to_string();
-                                el.child(
+                            .when(ai_enabled, |hdr| {
+                                hdr.child(
                                     div()
-                                        .px_1p5()
+                                        .id("sql-error-add-to-ai-btn")
+                                        .px_2()
                                         .py_0p5()
-                                        .rounded(px(4.))
-                                        .bg(cx.theme().red.opacity(0.14))
-                                        .text_xs()
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(cx.theme().red)
-                                        .child(locale.tf("sql_error_line_badge", &[("line", &line_s)])),
+                                        .rounded(px(99.))
+                                        .border_1()
+                                        .border_color(cx.theme().red.opacity(0.38))
+                                        .bg(cx.theme().red.opacity(0.07))
+                                        .cursor_pointer()
+                                        .hover(|s| s.bg(cx.theme().red.opacity(0.14)))
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap_1()
+                                        .on_mouse_down(
+                                            MouseButton::Left,
+                                            cx.listener(|this, _, window, cx| {
+                                                cx.stop_propagation();
+                                                this.attach_active_error_to_ai(window, cx);
+                                            }),
+                                        )
+                                        .child(
+                                            div()
+                                                .w(px(5.))
+                                                .h(px(5.))
+                                                .rounded(px(99.))
+                                                .bg(cx.theme().red),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(cx.theme().foreground)
+                                                .whitespace_nowrap()
+                                                .child("添加到对话"),
+                                        ),
                                 )
                             }),
                     )
                     .child(
                         div()
-                            .pl_2p5()
-                            .py_0p5()
-                            .border_l_2()
-                            .border_color(cx.theme().red.opacity(0.6))
-                            .text_xs()
-                            .text_color(cx.theme().foreground)
-                            .child(err.clone()),
+                            .pl_3p5()
+                            .w_full()
+                            .min_w_0()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(err_text_el),
                     )
                     .into_any_element()
             }
@@ -1128,17 +1383,17 @@ impl DbmApp {
                 let explain_insights = analyze_explain_result(result);
                 let explain_banner = (!explain_insights.is_empty()).then(|| {
                     div()
-                        .px_2p5()
+                        .px_3()
                         .py_1()
                         .border_b_1()
                         .border_color(cx.theme().border)
-                        .bg(cx.theme().yellow.opacity(0.08))
+                        .bg(cx.theme().sidebar)
                         .flex()
                         .flex_row()
                         .flex_wrap()
                         .items_center()
-                        .gap_1p5()
-                        .children(explain_insights.into_iter().map(|ins| {
+                        .gap_3()
+                        .children(explain_insights.into_iter().enumerate().map(|(idx, ins)| {
                             let (badge_label, color) = match ins.kind {
                                 ExplainWarningKind::FullTableScan => {
                                     (locale.t("explain_full_scan"), cx.theme().red)
@@ -1150,16 +1405,43 @@ impl DbmApp {
                                     (locale.t("explain_temp_table"), cx.theme().yellow)
                                 }
                             };
+                            let row_index = ins.row_index;
                             div()
-                                .px_2()
+                                .id(SharedString::from(format!("explain-insight-{idx}")))
+                                .px_1p5()
                                 .py_0p5()
                                 .rounded(px(4.))
-                                .bg(color.opacity(0.14))
-                                .border_1()
-                                .border_color(color.opacity(0.4))
+                                .cursor_pointer()
+                                .hover(|s| s.bg(cx.theme().accent))
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_1p5()
                                 .text_xs()
-                                .text_color(color)
-                                .child(format!("⚠ {badge_label}: {}", ins.detail))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.select_explain_table_row(row_index, window, cx);
+                                }))
+                                .child(
+                                    div()
+                                        .w(px(6.))
+                                        .h(px(6.))
+                                        .flex_shrink_0()
+                                        .rounded_full()
+                                        .bg(color),
+                                )
+                                .child(
+                                    div()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(cx.theme().foreground)
+                                        .whitespace_nowrap()
+                                        .child(badge_label),
+                                )
+                                .child(
+                                    div()
+                                        .text_color(cx.theme().muted_foreground)
+                                        .whitespace_nowrap()
+                                        .child(ins.detail),
+                                )
                         }))
                 });
 

@@ -221,15 +221,8 @@ impl DatabaseDriver for MysqlDriver {
             });
         }
 
-        let raw_rows: Vec<Row> = result
-            .collect()
-            .await
-            .map_err(|e| DbmError::Query(e.to_string()))?;
-
-        let affected_rows = raw_rows.len() as u64;
-        let rows = raw_rows
-            .into_iter()
-            .map(|row| {
+        let rows: Vec<Vec<CellValue>> = result
+            .map(|row: Row| {
                 (0..row.len())
                     .map(|idx| match row.as_ref(idx) {
                         Some(val) => mysql_value_to_cell(val),
@@ -237,7 +230,10 @@ impl DatabaseDriver for MysqlDriver {
                     })
                     .collect()
             })
-            .collect();
+            .await
+            .map_err(|e| DbmError::Query(e.to_string()))?;
+
+        let affected_rows = rows.len() as u64;
 
         Ok(QueryResult {
             columns,

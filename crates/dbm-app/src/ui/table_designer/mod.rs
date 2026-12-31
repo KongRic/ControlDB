@@ -5,7 +5,7 @@ use dbm_core::{
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::resizable::{resizable_panel, v_resizable};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _};
+use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -712,10 +712,9 @@ fn designer_select_box(
                 .child(display),
         )
         .child(
-            div()
-                .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .child("▾"),
+            Icon::new(IconName::ChevronDown)
+                .size(px(12.))
+                .text_color(cx.theme().muted_foreground),
         )
 }
 

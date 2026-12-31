@@ -632,7 +632,10 @@ impl DbmApp {
                     ));
             }
             ResultContextMenu::Cell {
-                tab_id, col_ix, ..
+                tab_id,
+                row_ix,
+                col_ix,
+                ..
             } => {
                 let (selected_row_count, is_cell_mode, range_dims) = self
                     .tabs
@@ -728,6 +731,46 @@ impl DbmApp {
                         cx.listener(move |this, _, _, cx| {
                             this.result_context_menu = None;
                             this.copy_single_column_data(col_ix, false, cx);
+                        }),
+                    ))
+                    .child(ctx_menu_item(
+                        "ctx-res-copy-where",
+                        locale.t("ctx_copy_where"),
+                        false,
+                        cx,
+                        cx.listener(move |this, _, _, cx| {
+                            this.result_context_menu = None;
+                            this.copy_cell_where_clause(row_ix, col_ix, cx);
+                        }),
+                    ))
+                    .child(ctx_menu_item(
+                        "ctx-res-copy-in",
+                        locale.t("ctx_copy_in_list"),
+                        false,
+                        cx,
+                        cx.listener(move |this, _, _, cx| {
+                            this.result_context_menu = None;
+                            this.copy_column_in_list(col_ix, cx);
+                        }),
+                    ))
+                    .child(ctx_menu_item(
+                        "ctx-res-copy-where",
+                        locale.t("ctx_copy_where"),
+                        false,
+                        cx,
+                        cx.listener(move |this, _, _, cx| {
+                            this.result_context_menu = None;
+                            this.copy_cell_where_clause(row_ix, col_ix, cx);
+                        }),
+                    ))
+                    .child(ctx_menu_item(
+                        "ctx-res-copy-in",
+                        locale.t("ctx_copy_in_list"),
+                        false,
+                        cx,
+                        cx.listener(move |this, _, _, cx| {
+                            this.result_context_menu = None;
+                            this.copy_column_in_list(col_ix, cx);
                         }),
                     ))
                     .child(div().my_1().h(px(1.)).bg(cx.theme().border))

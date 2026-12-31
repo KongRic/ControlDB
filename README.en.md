@@ -5,11 +5,11 @@
 <h1 align="center">ControlDB</h1>
 
 <p align="center">
-  A high-performance native cross-platform database &amp; data warehouse client built with <strong>100% Pure Rust + GPUI</strong>
+  A high-performance native cross-platform database &amp; data warehouse client built with <strong>100% Pure Rust + GPUI</strong>, featuring a built-in <strong>AI SQL Agent</strong>
 </p>
 
 <p align="center">
-  <code>Rust 2024 Edition</code> · <code>GPUI GPU-Accelerated</code> · <code>Apache-2.0</code> · <code>macOS</code> · <code>Linux</code> · <code>Windows</code>
+  <code>Rust 2024 Edition</code> · <code>GPUI GPU-Accelerated</code> · <code>Built-in AI SQL Agent</code> · <code>Apache-2.0</code> · <code>macOS</code> · <code>Linux</code> · <code>Windows</code>
 </p>
 
 <p align="center">
@@ -23,37 +23,36 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><strong>Download v0.2.0</strong></a> ·
-  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-macos-aarch64.dmg">macOS (Apple Silicon)</a> ·
-  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-macos-x86_64.dmg">macOS (Intel)</a> ·
-  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-linux-amd64.deb">Linux (.deb)</a> ·
-  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-linux-x86_64.tar.gz">Linux (.tar.gz)</a> ·
-  <a href="../../releases/download/v0.2.0/ControlDB-0.2.0-windows-x86_64.zip">Windows (.zip)</a>
+  <a href="../../releases/latest"><strong>Download v0.3.0</strong></a> ·
+  <a href="../../releases/download/v0.3.0/ControlDB-0.3.0-macos-aarch64.dmg">macOS (Apple Silicon)</a> ·
+  <a href="../../releases/download/v0.3.0/ControlDB-0.3.0-macos-x86_64.dmg">macOS (Intel)</a> ·
+  <a href="../../releases/download/v0.3.0/ControlDB-0.3.0-linux-amd64.deb">Linux (.deb)</a> ·
+  <a href="../../releases/download/v0.3.0/ControlDB-0.3.0-linux-x86_64.tar.gz">Linux (.tar.gz)</a> ·
+  <a href="../../releases/download/v0.3.0/ControlDB-0.3.0-windows-x86_64.zip">Windows (.zip)</a>
 </p>
 
 ---
 
 ## Screenshots
 
-| New connection · seven engines in one dialog | Query workspace · from SQL to export |
+| AI SQL Agent · automated queries &amp; structured analysis | AI Assistant · cross-connection &amp; editor collaboration |
 | :---: | :---: |
-| <img src="crates/dbm-app/assets/screenshots/01-connection.png" alt="New connection" width="480" /> | <img src="crates/dbm-app/assets/screenshots/02-query.png" alt="Query workspace" width="480" /> |
-| Visual table designer · schema changes without hand-written DDL | ER diagram · foreign keys plus name-based inference |
-| <img src="crates/dbm-app/assets/screenshots/03-table-designer.png" alt="Table designer" width="480" /> | <img src="crates/dbm-app/assets/screenshots/04-er-diagram.png" alt="ER diagram" width="480" /> |
+| <img src="crates/dbm-app/assets/screenshots/05-ai-analysis.png" alt="AI SQL Agent Analysis" width="480" /> | <img src="crates/dbm-app/assets/screenshots/06-ai-capabilities.png" alt="AI Assistant Capabilities" width="480" /> |
+| **Query workspace · from SQL to export** | **Visual table designer · schema changes without hand-written DDL** |
+| <img src="crates/dbm-app/assets/screenshots/02-query.png" alt="Query workspace" width="480" /> | <img src="crates/dbm-app/assets/screenshots/03-table-designer.png" alt="Table designer" width="480" /> |
 
 ### Compared with Electron-based clients
 
-| Metric | ControlDB | Typical Electron client |
+| Metric | ControlDB (native GPUI) | Typical Electron client |
 | :--- | :--- | :--- |
 | Startup to memory steady | **0.85 s** | 2.8 s |
-| Idle physical memory | **80 MB** | 420 MB |
+| Idle physical memory (single tab) | **76.3 MB** (`MALLOC` allocated **28.7 MB**) | 420 MB |
+| 9 × 1,000-row query tabs | **119.6 MB** | — |
 | DMG size | **18.9 MB** | 110 MB |
 | Scrolling 1M rows | **120 FPS** | 45 FPS |
 | Idle CPU | **0.6%** | 3.5% |
 
-Twenty open tabs and three production connections won't spin up the fans; the smaller footprint doesn't come at the cost of features.
-
-> Startup, memory, DMG size, and idle CPU in the ControlDB column are measured on the macOS arm64 release build (idle, no connections); the scrolling figure and the Electron column are typical references.
+> Startup, memory, DMG size, and idle CPU in the ControlDB column are measured on the macOS arm64 release build (Activity Monitor `phys_footprint`); the scrolling figure and the Electron column are typical references. The steady-state `76.3 MB` includes the `MALLOC` heap (`28.7 MB` allocated, `34.2 MB` with fragmentation), `IOSurface` (`12.1 MB`), and Metal graphics buffers (`10.2 MB`); during active rendering, triple-buffered `IOSurface` can rise to ~`48 MB`.
 
 ## Supported Databases &amp; Data Warehouses
 
@@ -69,27 +68,33 @@ Twenty open tabs and three production connections won't spin up the fans; the sm
 
 ## Walkthrough
 
-### 1. New connection
+### 1. AI SQL Agent · Automated Queries &amp; Analysis
 
-![New connection](crates/dbm-app/assets/screenshots/01-connection.png)
+![AI SQL Agent Analysis](crates/dbm-app/assets/screenshots/05-ai-analysis.png)
 
-- **Seven engine icons**: MySQL, PostgreSQL, Hologres, Doris, Redis, SQLite, Access.
-- **Named connections and groups**: keep environments like Testing or Production separate, with instant search for databases and tables in the sidebar.
-- **Optional database filter**: list several databases separated by commas, or leave it empty to load all databases and their columns in the background.
-- **Safety controls in the form**: TLS/SSL, SSH bastion tunnel, read-only mode, and DEV / STAGING / PROD tags, with a Test Connection button before saving.
-- **Connection tree**: star frequently used tables, refresh, edit, or remove connections without leaving the workspace.
+- **Multi-step read-only exploration**: ask in natural language and the agent plans and executes read-only queries (`SHOW TABLES`, `DESCRIBE`, `SHOW INDEX`, `SELECT` joins/aggregations) with a 25 s per-query timeout, large-table scan guards, and collapsible execution traces with elapsed time.
+- **Rich Markdown rendering**: SSE streaming output with native Markdown headings, tables, lists, and code blocks, full text selection and one-click copy, and SQL-only action buttons.
+- **Quick jump rail**: hover the right-edge tick rail to open the prompt history popup and jump accurately to any question; resizing the independent AI sidebar preserves your relative scroll position.
 
-### 2. Query workspace
+### 2. AI Assistant · Cross-Connection, Editor Collaboration &amp; Safety
+
+![AI Assistant Capabilities](crates/dbm-app/assets/screenshots/06-ai-capabilities.png)
+
+- **Human-in-the-loop write approvals**: `INSERT`, `UPDATE`, `DELETE`, and `DDL` statements automatically pause and present an approval card with the exact SQL before executing, while read-only connections stay strictly protected.
+- **Cross-connection &amp; schema awareness**: automatically knows all configured connections (MySQL, PostgreSQL, Hologres, Doris, Redis, etc.) and active tables; switch context from the composer pill or query another connection directly in chat.
+- **Two-way SQL editor integration**: reads the active editor buffer and selection, and appends, inserts at cursor, replaces, or directly runs generated SQL.
+- **OpenAI-compatible providers**: configure any custom Base URL and model with API keys stored securely in OS Keychain, plus persistent multi-conversation history and instant stop control.
+
+### 3. Query workspace
 
 ![Query workspace](crates/dbm-app/assets/screenshots/02-query.png)
 
-- **Independent tab contexts**: each tab keeps its own connection and active database, switchable from the top-right toolbar.
-- **Three execution modes**: run the whole script (`⌘+↵`), just the statement under the cursor, or its `EXPLAIN` plan.
+- **Independent tab contexts**: each tab keeps its own connection and active database, switchable from the top-right toolbar alongside the toggleable AI sidebar.
+- **Three execution modes**: run the whole script (`⌘+↵`), just the statement under the cursor, or its `EXPLAIN` plan, plus an inline gutter run button.
 - **Filter without writing SQL**: server-side `WHERE` and `ORDER BY` controls above the editor, plus a quick filter over the current result rows.
-- **Sortable grid with exports**: click column headers to sort, check the status bar for elapsed time and pagination, and export CSV, JSON, SQL, or Excel from the same bar.
-- **Non-blocking metadata**: tables and columns finish syncing in the background after connecting, so you can start typing right away.
+- **Sortable grid with column stats &amp; exports**: click column headers to sort, inspect live column statistics and cell details, and stream-export CSV, JSON, SQL, or Excel from the status bar.
 
-### 3. Table designer
+### 4. Table designer
 
 ![Table designer](crates/dbm-app/assets/screenshots/03-table-designer.png)
 
@@ -97,15 +102,9 @@ Twenty open tabs and three production connections won't spin up the fans; the sm
 - **Full column properties**: default value shortcuts (`NULL`, `0`, `''`, `CURRENT_TIMESTAMP`), UNSIGNED, ZEROFILL, update-on-current-timestamp, charset, and collation.
 - **Five tabs**: Fields, Indexes, Foreign Keys, Options, and SQL Preview; save with `⌘S`. Works for new tables as well as incremental `ALTER TABLE` changes.
 
-### 4. ER diagram
-
-![ER diagram](crates/dbm-app/assets/screenshots/04-er-diagram.png)
-
-- **One card per table** listing column names and types, with the table and relation count shown in the title.
-- **Foreign keys plus name-based inference**: the right-hand panel lists each relation and marks inferred ones, so even legacy schemas without declared foreign keys produce a readable map.
-
 ## Key Features
 
+- **Built-in AI SQL Agent Sidebar**: Works with any OpenAI-compatible API (API key stored in OS Keychain), featuring SSE streaming Markdown tables, multi-step read-only SQL execution with collapsible traces, human-in-the-loop approval for writes/DDL, cross-connection querying, two-way SQL editor read/write collaboration, persistent chat history, and a right-edge quick-jump rail.
 - **Per-Tab Independent Connection Context**: Each query tab maintains its own connection and active database with quick switching in the top-right toolbar, letting you work across multiple environments simultaneously without interference.
 - **Persistent Session State**: Automatically saves open query tabs, SQL drafts, bound connections/databases, pinned databases, and panel layout—restoring your workspace seamlessly on relaunch.
 - **Production-Grade Safety &amp; Resilience**:
@@ -126,15 +125,44 @@ Twenty open tabs and three production connections won't spin up the fans; the sm
   - **Accent Themes &amp; Custom Wallpaper**: Light &amp; Dark modes, 8 curated accent color themes (Default, Blue, Indigo, Violet, Emerald, Teal, Rose, Amber), and custom local background images with adjustable opacity, brightness, and translucent surfaces.
   - **Cross-Platform Native Feel**: Native macOS menu bar, in-window menu bar on Linux &amp; Windows, and native OS file dialogs across all three platforms.
 
+## Keyboard Shortcuts
+
+Supports both `Cmd` on macOS and `Ctrl` on Windows/Linux:
+
+| Shortcut | Action |
+| :--- | :--- |
+| `Cmd/Ctrl + Enter` | Run SQL (or selected SQL) |
+| `Cmd/Ctrl + Shift + Enter` | Run statement at cursor |
+| `Alt + Cmd + E` | Show `EXPLAIN` plan |
+| `Cmd/Ctrl + Z` | Undo (including programmatic SQL edits &amp; selection) |
+| `Cmd/Ctrl + Shift + Z` / `Cmd/Ctrl + Y` | Redo |
+| `Cmd/Ctrl + D` | Duplicate current line or selection |
+| `Cmd/Ctrl + Shift + K` | Delete current line / selected lines |
+| `Cmd/Ctrl + L` | Select current line |
+| `Alt + ↑ / ↓` | Move current line(s) up / down |
+| `Cmd/Ctrl + /` | Toggle `-- ` comment on current line(s) |
+| `Cmd/Ctrl + Shift + U` / `Cmd/Ctrl + Alt + U` | Uppercase / lowercase selection (or all SQL) |
+| `Cmd/Ctrl + Shift + F` | Format SQL |
+| `Cmd/Ctrl + F` | Find &amp; replace |
+| `Cmd/Ctrl + S` | Save table designer / commit staged edits / export SQL |
+| `Cmd/Ctrl + K` | Global quick search |
+| `Cmd/Ctrl + T` / `Cmd/Ctrl + W` | New tab / Close active tab |
+| `Cmd/Ctrl + 1–9` | Switch tabs |
+| `Cmd/Ctrl + Shift + D` | Bookmark current tab |
+| `Cmd/Ctrl + B` / `Cmd/Ctrl + R` / `Cmd/Ctrl + ,` | Toggle sidebar / Refresh connection / Settings |
+| `Cmd/Ctrl + C` / `Shift + C` / `A` | Result grid: Copy / Copy with headers / Select all |
+
 ## Performance
 
-**Cold start, idle physical memory, DMG size, and idle CPU** are measured on the macOS arm64 release build (Apple Silicon, idle with no connections, sampled with `footprint` and `/usr/bin/time -l`). The remaining rows are reference figures for typical environments; PRs with your own measurements are welcome.
+**Cold start, memory breakdown (Activity Monitor / `vmmap`), DMG size, and idle CPU** are measured on the macOS arm64 release build (Apple Silicon, macOS 15.6, 1280×800 Retina window). The remaining rows are reference figures for typical environments and vary with hardware, network, and data size; PRs with your own measurements are welcome.
 
 | Metric | ControlDB | Notes |
 | :--- | :--- | :--- |
 | Cold start to memory steady | **0.85 s** | Measured 0.82–0.86 s, launch to steady footprint |
-| Idle physical memory | **80 MiB** | footprint 79–80 MiB; peak RSS 130.3 MiB |
-| Memory with many tabs | **132 MB** | 3 connections + 20 query tabs |
+| Idle physical memory (steady-state) | **76.3 MB** | `vmmap` `Physical footprint` 76.3 MB (peak 102.0 MB), single tab after 10 min |
+| Rust heap (`vmmap`) | **28.7 MB** | `MALLOC` allocated 28.7 MB (`DIRTY+SWAP` 34.2 MB, 16% frag; 18.1 MB right after cold start) |
+| 9 empty query tabs | **102.4 MB** | Single shared `tree-sitter-sql` editor, 7 threads |
+| 9 × 1,000-row query tabs | **119.6 MB** | 1,000 rows × 15 cols per tab (+17.2 MB for 9,000 rows ≈ 1.9 MB/1k rows), 10 threads |
 | DMG size | **18.9 MB** | 19,813,716 B; executable 54.5 MiB |
 | Idle CPU | **0.6%** | 14 s idle average; startup CPU time 0.20 s |
 | Metadata for 111 tables | **0.9 s** | Column completion syncs in background |
@@ -149,8 +177,14 @@ Twenty open tabs and three production connections won't spin up the fans; the sm
 | Incremental DDL generation | **< 2 ms** | Live preview in the designer |
 | ER inference (100 tables) | **< 150 ms** | Foreign keys + naming heuristics |
 
+**Memory breakdown (`vmmap -summary`, steady-state after 10 min: `Physical footprint` = 76.3 MB, peak 102.0 MB; `DIRTY` 9.4 MB + `SWAPPED` 66.9 MB):**
 
-**ControlDB** leaves behind the memory footprint and startup overhead of Electron and WebView apps. Powered by native Rust async drivers and GPUI GPU-accelerated rendering, it delivers a fast, lightweight, unified workbench for everyday engineering and data operations.
+- **`MALLOC_*` (34.2 MB / 28.7 MB allocated, 44.8%)**: All Rust memory in ControlDB (GPUI, bounded Tokio runtime, driver pool, `tree-sitter-sql` editor, metadata, and tab state; 16% fragmentation).
+- **`IOSurface` (12.1 MB, 15.9%)**: Steady-state window canvas (11 small/reclaimed surfaces; during active rendering, 4 Retina `CAMetalLayer` triple-buffered surfaces can reach ~48.1 MB).
+- **`IOAccelerator (graphics)` (10.2 MB, 13.4%)** and **`CG image` (8.4 MB, 11.0%)**: Metal texture atlases/vertex buffers and image cache.
+- **`CoreUI` / `CoreAnimation` / system dylibs, etc. (~11.4 MB, 14.9%)**.
+
+No extra layer sits in the middle: async Rust drivers talk straight to the database, GPUI composites the UI on the GPU, all query tabs share a single `tree-sitter-sql` editor, result sets are shared zero-copy via `Arc` with virtual scrolling, and imports/exports stream directly without WebView, GC, or extra IPC.
 
 ## Project Structure
 
@@ -172,9 +206,9 @@ dbm/
     │       ├── main.rs                # Entry point & window initialization
     │       ├── i18n/                  # JSON localization engine & custom pack loader
     │       ├── runtime/               # Tokio async runtime bridge
-    │       ├── services/              # Auto-reconnecting driver pool, SSH tunnel, SQL completion, native file dialogs
+    │       ├── services/              # AI agent client, auto-reconnecting driver pool, SSH tunnel, SQL completion, native file dialogs
     │       ├── state/                 # Workspace & query execution state
-    │       └── ui/                    # Modular UI views (workspace, session, queries, theme & wallpaper, dump modal, designer)
+    │       └── ui/                    # Modular UI views (AI sidebar, workspace, session, queries, theme & wallpaper, dump modal, designer)
     └── drivers/                       # Independent database driver crates
         ├── dbm-mysql/                 # MySQL / Apache Doris
         ├── dbm-postgres/              # PostgreSQL / Hologres
@@ -185,15 +219,15 @@ dbm/
 
 ## Download
 
-Download **v0.2.0** prebuilt packages directly below, or browse [**All Releases**](../../releases) for previous versions and `SHA256SUMS.txt`:
+Download **v0.3.0** prebuilt packages directly below, or browse [**All Releases**](../../releases) for previous versions and `SHA256SUMS.txt`:
 
 | Platform | Direct Download | Notes |
 | :--- | :--- | :--- |
-| **macOS (Apple Silicon)** | [`ControlDB-0.2.0-macos-aarch64.dmg`](../../releases/download/v0.2.0/ControlDB-0.2.0-macos-aarch64.dmg) | Apple M-series; if Gatekeeper blocks launch, run `xattr -cr /Applications/ControlDB.app` |
-| **macOS (Intel)** | [`ControlDB-0.2.0-macos-x86_64.dmg`](../../releases/download/v0.2.0/ControlDB-0.2.0-macos-x86_64.dmg) | Intel Macs |
-| **Linux (Debian / Ubuntu)** | [`ControlDB-0.2.0-linux-amd64.deb`](../../releases/download/v0.2.0/ControlDB-0.2.0-linux-amd64.deb) | x86_64, install with `sudo dpkg -i` |
-| **Linux (Portable)** | [`ControlDB-0.2.0-linux-x86_64.tar.gz`](../../releases/download/v0.2.0/ControlDB-0.2.0-linux-x86_64.tar.gz) | x86_64, extract and run `./install.sh` or `ControlDB` directly |
-| **Windows (x86_64)** | [`ControlDB-0.2.0-windows-x86_64.zip`](../../releases/download/v0.2.0/ControlDB-0.2.0-windows-x86_64.zip) | Portable bundle — extract and launch `ControlDB.exe` |
+| **macOS (Apple Silicon)** | [`ControlDB-0.3.0-macos-aarch64.dmg`](../../releases/download/v0.3.0/ControlDB-0.3.0-macos-aarch64.dmg) | Apple M-series; if Gatekeeper blocks launch, run `xattr -cr /Applications/ControlDB.app` |
+| **macOS (Intel)** | [`ControlDB-0.3.0-macos-x86_64.dmg`](../../releases/download/v0.3.0/ControlDB-0.3.0-macos-x86_64.dmg) | Intel Macs |
+| **Linux (Debian / Ubuntu)** | [`ControlDB-0.3.0-linux-amd64.deb`](../../releases/download/v0.3.0/ControlDB-0.3.0-linux-amd64.deb) | x86_64, install with `sudo dpkg -i` |
+| **Linux (Portable)** | [`ControlDB-0.3.0-linux-x86_64.tar.gz`](../../releases/download/v0.3.0/ControlDB-0.3.0-linux-x86_64.tar.gz) | x86_64, extract and run `./install.sh` or `ControlDB` directly |
+| **Windows (x86_64)** | [`ControlDB-0.3.0-windows-x86_64.zip`](../../releases/download/v0.3.0/ControlDB-0.3.0-windows-x86_64.zip) | Portable bundle — extract and launch `ControlDB.exe` |
 
 ## Getting Started
 

@@ -19,20 +19,22 @@ use crate::services::{
     COMPLETION_VISIBLE_ROWS, DriverPool, compute_completions, detect_qualifier_database,
 };
 use crate::state::{PaginationState, QueryExecutionState, WorkspaceState};
+use crate::ui::ai_modal::AiAssistantState;
 use crate::ui::connection_form::ConnectionFormState;
 use crate::ui::menu_bar::{
-    BookmarkCurrentTab, ClearEditor, CloseTab, CopySql, DumpDatabaseSql, ExplainAnalyzeSql,
-    ExplainSql, ExportCsv, ExportJson, ExportLanguageTemplate, ExportSql, ExportSqlInserts,
-    ExportXlsx, FormatSql, ImportLanguagePack, ImportSql, ImportTableData, ManageBookmarks,
-    NewConnection, NewQueryTab, OpenBookmark0, OpenBookmark1, OpenBookmark2, OpenBookmark3,
-    OpenBookmark4, OpenBookmark5, OpenBookmark6, OpenBookmark7, OpenBookmark8, OpenBookmark9,
-    OpenDataTransfer, OpenErDiagram, OpenHistory, OpenProcesslist, OpenQuickSearch,
-    OpenRedisExplorer, OpenSchemaDiff, OpenSettings, OpenSnippets, RefreshConnection,
-    RunCurrentSql, RunSql, RunSqlFile, SelectLocale0, SelectLocale1, SelectLocale10,
-    SelectLocale11, SelectLocale12, SelectLocale13, SelectLocale14, SelectLocale15, SelectLocale2,
-    SelectLocale3, SelectLocale4, SelectLocale5, SelectLocale6, SelectLocale7, SelectLocale8,
-    SelectLocale9, StopQuery, ToggleComment, ToggleFindReplace, ToggleLocale, ToggleResultPanel,
-    ToggleSidebar, ToggleTheme, TopMenu, UppercaseSql,
+    BookmarkCurrentTab, ClearEditor, CloseTab, CopySql, DeleteLine, DumpDatabaseSql,
+    DuplicateLine, ExplainAnalyzeSql, ExplainSql, ExportCsv, ExportJson, ExportLanguageTemplate,
+    ExportSql, ExportSqlInserts, ExportXlsx, FormatSql, ImportLanguagePack, ImportSql,
+    ImportTableData, LowercaseSql, ManageBookmarks, MoveLineDown, MoveLineUp, NewConnection,
+    NewQueryTab, OpenBookmark0, OpenBookmark1, OpenBookmark2, OpenBookmark3, OpenBookmark4,
+    OpenBookmark5, OpenBookmark6, OpenBookmark7, OpenBookmark8, OpenBookmark9, OpenDataTransfer,
+    OpenErDiagram, OpenAiAssistant, OpenHistory, OpenProcesslist, OpenQuickSearch, OpenRedisExplorer,
+    OpenSchemaDiff, OpenSettings, OpenSnippets, RefreshConnection, RunCurrentSql, RunSql,
+    RunSqlFile, SelectLine, SelectLocale0, SelectLocale1, SelectLocale10, SelectLocale11,
+    SelectLocale12, SelectLocale13, SelectLocale14, SelectLocale15, SelectLocale2, SelectLocale3,
+    SelectLocale4, SelectLocale5, SelectLocale6, SelectLocale7, SelectLocale8, SelectLocale9,
+    StopQuery, ToggleComment, ToggleFindReplace, ToggleLocale, ToggleResultPanel, ToggleSidebar,
+    ToggleTheme, TopMenu, UppercaseSql,
 };
 use crate::ui::dump_modal::{DumpContentMode, DumpSqlModalState};
 use crate::ui::modals::{
@@ -122,17 +124,19 @@ pub(crate) enum ResultDragMode {
     Rows { tab_id: u64 },
 }
 
-/// Independent workspace tab holding its own SQL editor, result grid(s), PKs, filter/sort, designer, and status.
+/// Independent workspace tab holding its SQL text/cursor, result grid(s), PKs, filter/sort, designer, and status.
+/// All tabs share a single `DbmApp::sql_editor` (`tree-sitter-sql`) to avoid per-tab editor memory overhead.
 pub struct QueryTab {
     pub id: u64,
     pub title: String,
     pub kind: TabKind,
     pub connection_id: Option<String>,
     pub database: Option<String>,
-    pub sql_editor: Entity<EditorState>,
+    pub sql_text: String,
+    pub sql_cursor: usize,
     pub result_table: Option<Entity<TableState<QueryResultDelegate>>>,
     pub primary_keys: Vec<String>,
-    pub result_sets: Vec<QueryResult>,
+    pub result_sets: Vec<Arc<QueryResult>>,
     pub active_result_index: usize,
     pub result_filter: String,
     pub result_sort: Option<(usize, bool)>,
@@ -149,8 +153,9 @@ pub struct QueryTab {
     pub designer: Option<TableDesignerState>,
     pub status_message: Option<String>,
     pub cancel_tx: Option<tokio::sync::oneshot::Sender<()>>,
-    _editor_subscription: Subscription,
-    _editor_observer: Subscription,
+    pub query_started_at: Option<std::time::Instant>,
+    pub sql_undo_stack: Vec<(String, std::ops::Range<usize>)>,
+    pub sql_redo_stack: Vec<(String, std::ops::Range<usize>)>,
 }
 
 #[derive(Debug, Clone)]
@@ -189,6 +194,12 @@ pub(crate) enum SidebarContextMenu {
     },
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct TabContextMenu {
+    pub tab_id: u64,
+    pub position: Point<Pixels>,
+}
+
 pub(crate) struct InlineAddRowState {
     pub fields: Vec<(String, Entity<InputState>)>,
 }
@@ -223,12 +234,14 @@ pub struct DbmApp {
     pub(crate) last_session_save_secs: u64,
     pub(crate) settings: AppSettings,
     pub(crate) settings_visible: bool,
+    pub(crate) ai: AiAssistantState,
     pub(crate) open_top_menu: Option<TopMenu>,
     pub(crate) sidebar_visible: bool,
     pub(crate) result_panel_visible: bool,
     pub(crate) selected_sidebar_table: Option<(String, String, String)>,
     pub(crate) sidebar_context_menu: Option<SidebarContextMenu>,
     pub(crate) result_context_menu: Option<ResultContextMenu>,
+    pub(crate) tab_context_menu: Option<TabContextMenu>,
     pub(crate) result_drag_mode: ResultDragMode,
     pub(crate) designer_dropdown: Option<DesignerDropdownState>,
     pub(crate) toolbar_dropdown: Option<ToolbarDropdown>,
@@ -258,6 +271,8 @@ pub struct DbmApp {
     pub(crate) sidebar_search: Entity<InputState>,
     pub(crate) result_filter_input: Entity<InputState>,
     pub(crate) cell_edit_input: Entity<InputState>,
+    pub(crate) sql_editor: Entity<EditorState>,
+    pub(crate) syncing_sql_editor: bool,
     pub(crate) tabs: Vec<QueryTab>,
     pub(crate) active_tab_id: u64,
     pub(crate) next_tab_id: u64,
@@ -268,6 +283,8 @@ pub struct DbmApp {
     _search_subscription: Subscription,
     _result_filter_subscription: Subscription,
     _keystroke_subscription: Subscription,
+    _sql_editor_subscription: Subscription,
+    _sql_editor_observer: Subscription,
 }
 
 impl DbmApp {
@@ -318,6 +335,60 @@ impl DbmApp {
         workspace.locale = Locale::from_code(settings.resolved_locale_code());
         workspace.apply_metadata_cache(cached_metadata);
         let locale = workspace.locale;
+
+        let show_line_numbers = settings.show_line_numbers;
+        let sql_editor = cx.new(|cx| {
+            EditorState::new(window, cx)
+                .language("sql")
+                .line_number(show_line_numbers)
+                .tab_size(TabSize {
+                    tab_size: 4,
+                    hard_tabs: false,
+                })
+        });
+
+        let _sql_editor_subscription =
+            cx.subscribe(&sql_editor, |this, editor, event: &InputEvent, cx| {
+                if this.syncing_sql_editor {
+                    return;
+                }
+                if matches!(event, InputEvent::Blur) {
+                    this.save_active_sql_editor_to_tab(cx);
+                    this.persist_session(cx);
+                    return;
+                }
+                if matches!(event, InputEvent::Change) {
+                    this.persist_session_throttled(cx);
+                    if !this.settings.autocomplete_enabled {
+                        this.workspace.completions = None;
+                        return;
+                    }
+                    let state = editor.read(cx);
+                    let sql = state.value();
+                    let caret = state.selected_range().end;
+                    this.workspace.completions = compute_completions(&sql, caret, &this.workspace);
+
+                    if let Some(target_db) =
+                        detect_qualifier_database(&sql, caret, &this.workspace)
+                        && let Some(conn_id) = this.workspace.active_connection_id.clone()
+                    {
+                        let key = (conn_id.clone(), target_db.clone());
+                        if !this.workspace.tables_by_db.contains_key(&key)
+                            && !this.workspace.loading_databases.contains(&key)
+                        {
+                            this.prefetch_database_tables_for_completion(conn_id, target_db, cx);
+                        }
+                    }
+
+                    cx.notify();
+                }
+            });
+
+        let _sql_editor_observer = cx.observe(&sql_editor, |this, _, cx| {
+            if !this.syncing_sql_editor {
+                cx.notify();
+            }
+        });
 
         let sidebar_search = cx.new(|cx| {
             InputState::new(window, cx)
@@ -453,12 +524,34 @@ impl DbmApp {
                 }
             }
 
-            // Shift+Cmd+F: Format SQL
-            if mods.platform && mods.shift && !mods.control && !mods.alt {
-                if key.eq_ignore_ascii_case("f") {
+            // Alt+Up / Alt+Down: Move current line / selected lines up or down
+            if mods.alt && !mods.platform && !mods.control && !mods.shift {
+                if matches!(key, "up" | "down") {
+                    if let Some(app) = weak_self.upgrade() {
+                        let handled = app.update(cx, |this, cx| {
+                            if this.workspace.completions.is_some()
+                                || this.active_tab().is_some_and(|t| t.designer.is_some())
+                            {
+                                return false;
+                            }
+                            this.move_selected_lines(key == "up", window, cx);
+                            true
+                        });
+                        if handled {
+                            cx.stop_propagation();
+                            window.prevent_default();
+                            return;
+                        }
+                    }
+                }
+            }
+
+            // Alt+Cmd/Ctrl+U: Lowercase selected SQL (or whole editor)
+            if (mods.platform || mods.control) && mods.alt && !mods.shift {
+                if key.eq_ignore_ascii_case("u") {
                     if let Some(app) = weak_self.upgrade() {
                         app.update(cx, |this, cx| {
-                            this.format_active_sql(window, cx);
+                            this.lowercase_active_sql(window, cx);
                         });
                         cx.stop_propagation();
                         window.prevent_default();
@@ -467,11 +560,113 @@ impl DbmApp {
                 }
             }
 
-            // Global shortcuts: Cmd+Enter (Run), Cmd+S (Save Designer / Commit Staged), Cmd+K (Quick Search), Cmd+T (New Tab), Cmd+W (Close), Cmd+B (Sidebar), Cmd+D (Bookmark), Cmd+F (Find), Cmd+, (Settings), Cmd+/ (Comment)
-            if mods.platform && !mods.control && !mods.alt && !mods.shift {
+            // Shift+Cmd/Ctrl shortcuts: F (Format SQL), Enter (Run Current), K (Delete Line), D (Bookmark), U (Uppercase), Z (Redo)
+            if (mods.platform || mods.control) && mods.shift && !mods.alt {
+                if key.eq_ignore_ascii_case("z") {
+                    if let Some(app) = weak_self.upgrade() {
+                        let handled = app.update(cx, |this, cx| {
+                            if this.active_tab().is_some_and(|t| t.designer.is_none()) {
+                                this.redo_sql_editor(window, cx)
+                            } else {
+                                false
+                            }
+                        });
+                        if handled {
+                            cx.stop_propagation();
+                            window.prevent_default();
+                            return;
+                        }
+                    }
+                } else if key.eq_ignore_ascii_case("f")
+                    || key == "enter"
+                    || key.eq_ignore_ascii_case("k")
+                    || key.eq_ignore_ascii_case("d")
+                    || key.eq_ignore_ascii_case("u")
+                    || key.eq_ignore_ascii_case("l")
+                {
+                    if let Some(app) = weak_self.upgrade() {
+                        app.update(cx, |this, cx| {
+                            if key.eq_ignore_ascii_case("f") {
+                                this.format_active_sql(window, cx);
+                            } else if key == "enter" {
+                                this.run_current_statement(window, cx);
+                            } else if key.eq_ignore_ascii_case("k") {
+                                this.delete_selected_lines(window, cx);
+                            } else if key.eq_ignore_ascii_case("d") {
+                                this.bookmark_current_tab(cx);
+                            } else if key.eq_ignore_ascii_case("u") {
+                                this.uppercase_active_sql(window, cx);
+                            } else if key.eq_ignore_ascii_case("l") && this.settings.ai.enabled {
+                                this.attach_editor_selection_to_ai(window, cx);
+                            }
+                        });
+                        cx.stop_propagation();
+                        window.prevent_default();
+                    }
+                    return;
+                }
+            }
+
+            // Global shortcuts (support both Cmd on macOS and Ctrl on Win/Linux):
+            // Enter (Run), S (Save Designer / Commit Staged), K (Quick Search), T (New Tab),
+            // W (Close), B (Sidebar), D (Duplicate Line/Selection), L (Select Line),
+            // F (Find), , (Settings), / (Comment), Z (Undo), Y (Redo), 1..9 (Switch Tab)
+            if (mods.platform || mods.control) && !mods.alt && !mods.shift {
+                if key.eq_ignore_ascii_case("z") {
+                    if let Some(app) = weak_self.upgrade() {
+                        let handled = app.update(cx, |this, cx| {
+                            if this.active_tab().is_some_and(|t| t.designer.is_none()) {
+                                this.undo_sql_editor(window, cx)
+                            } else {
+                                false
+                            }
+                        });
+                        if handled {
+                            cx.stop_propagation();
+                            window.prevent_default();
+                            return;
+                        }
+                    }
+                } else if key.eq_ignore_ascii_case("y") {
+                    if let Some(app) = weak_self.upgrade() {
+                        let handled = app.update(cx, |this, cx| {
+                            if this.active_tab().is_some_and(|t| t.designer.is_none()) {
+                                this.redo_sql_editor(window, cx)
+                            } else {
+                                false
+                            }
+                        });
+                        if handled {
+                            cx.stop_propagation();
+                            window.prevent_default();
+                            return;
+                        }
+                    }
+                }
+
+                if let Some(digit) = key.chars().next().filter(|c| key.len() == 1 && ('1'..='9').contains(c)) {
+                    let idx = (digit as u8 - b'1') as usize;
+                    if let Some(app) = weak_self.upgrade() {
+                        let handled = app.update(cx, |this, cx| {
+                            if let Some(tab) = this.tabs.get(idx) {
+                                let tid = tab.id;
+                                this.select_tab(tid, window, cx);
+                                true
+                            } else {
+                                false
+                            }
+                        });
+                        if handled {
+                            cx.stop_propagation();
+                            window.prevent_default();
+                            return;
+                        }
+                    }
+                }
+
                 if matches!(
                     key,
-                    "enter" | "s" | "k" | "t" | "w" | "b" | "d" | "f" | "," | "/"
+                    "enter" | "s" | "k" | "t" | "w" | "b" | "d" | "l" | "f" | "," | "/"
                 ) {
                     let Some(app) = weak_self.upgrade() else {
                         return;
@@ -514,8 +709,20 @@ impl DbmApp {
                             true
                         }
                         "d" => {
-                            this.bookmark_current_tab(cx);
-                            true
+                            if this.active_tab().is_some_and(|t| t.designer.is_none()) {
+                                this.duplicate_line_or_selection(window, cx);
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        "l" => {
+                            if this.active_tab().is_some_and(|t| t.designer.is_none()) {
+                                this.select_current_line(window, cx);
+                                true
+                            } else {
+                                false
+                            }
                         }
                         "f" => {
                             this.find_replace_visible = !this.find_replace_visible;
@@ -559,6 +766,7 @@ impl DbmApp {
                     if this.open_top_menu.take().is_some()
                         || this.sidebar_context_menu.take().is_some()
                         || this.result_context_menu.take().is_some()
+                        || this.tab_context_menu.take().is_some()
                         || this.designer_dropdown.take().is_some()
                         || this.toolbar_dropdown.take().is_some()
                         || this.dangerous_sql_prompt.take().is_some()
@@ -580,6 +788,7 @@ impl DbmApp {
                         || this.er_diagram.visible
                         || this.bookmarks_visible
                         || this.settings_visible
+                        || this.ai.visible
                         || this.find_replace_visible
                     {
                         this.quick_search_visible = false;
@@ -590,6 +799,7 @@ impl DbmApp {
                         this.er_diagram.visible = false;
                         this.bookmarks_visible = false;
                         this.settings_visible = false;
+                        this.ai.visible = false;
                         this.find_replace_visible = false;
                         cx.notify();
                         return true;
@@ -628,6 +838,7 @@ impl DbmApp {
             }
         });
 
+        let ai = AiAssistantState::new(&settings, locale, window, cx);
         let connection_form = ConnectionFormState::new(locale, window, cx);
 
         let app_logo = Arc::new(Image::from_bytes(
@@ -663,12 +874,14 @@ impl DbmApp {
             last_session_save_secs: 0,
             settings,
             settings_visible: false,
+            ai,
             open_top_menu: None,
             sidebar_visible: true,
             result_panel_visible: true,
             selected_sidebar_table: None,
             sidebar_context_menu: None,
             result_context_menu: None,
+            tab_context_menu: None,
             result_drag_mode: ResultDragMode::None,
             designer_dropdown: None,
             toolbar_dropdown: None,
@@ -698,6 +911,8 @@ impl DbmApp {
             sidebar_search,
             result_filter_input,
             cell_edit_input,
+            sql_editor,
+            syncing_sql_editor: false,
             tabs: Vec::new(),
             active_tab_id: 0,
             next_tab_id: 1,
@@ -708,6 +923,8 @@ impl DbmApp {
             _search_subscription,
             _result_filter_subscription,
             _keystroke_subscription,
+            _sql_editor_subscription,
+            _sql_editor_observer,
         };
 
         app.restore_session(window, cx);
@@ -717,23 +934,43 @@ impl DbmApp {
 }
 
 impl Render for DbmApp {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let main_body: AnyElement = if self.sidebar_visible {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let main_content: AnyElement = if self.sidebar_visible {
             h_resizable("dbm-main-split")
                 .child(
                     resizable_panel()
                         .size(px(280.))
-                        .size_range(px(160.)..px(720.))
+                        .size_range(px(200.)..px(720.))
                         .child(self.render_sidebar(cx)),
                 )
                 .child(
                     resizable_panel()
                         .size_range(px(320.)..Pixels::MAX)
-                        .child(self.render_sql_workspace(cx)),
+                        .child(self.render_sql_workspace(window, cx)),
                 )
                 .into_any_element()
         } else {
-            self.render_sql_workspace(cx).into_any_element()
+            self.render_sql_workspace(window, cx).into_any_element()
+        };
+
+        // Keep the AI sidebar in its own outer resizable split so folding/unfolding
+        // the left database sidebar never resets the AI panel width (and vice versa).
+        let main_body: AnyElement = if self.ai.visible {
+            h_resizable("dbm-ai-outer-split")
+                .child(
+                    resizable_panel()
+                        .size_range(px(320.)..Pixels::MAX)
+                        .child(main_content),
+                )
+                .child(
+                    resizable_panel()
+                        .size(px(460.))
+                        .size_range(px(300.)..px(900.))
+                        .child(self.render_ai_sidebar(window, cx)),
+                )
+                .into_any_element()
+        } else {
+            main_content
         };
 
         let bg_image_layer = self.bg_image.clone().map(|bg| {
@@ -769,6 +1006,7 @@ impl Render for DbmApp {
             .flex_col()
             .overflow_hidden()
             .track_focus(&self.root_focus)
+            .child(gpui_kit::base::TextSelectionLayer)
             .children(bg_image_layer)
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| {
                 this.result_drag_mode = ResultDragMode::None;
@@ -825,16 +1063,37 @@ impl Render for DbmApp {
             .on_action(cx.listener(|this, _: &ToggleComment, window, cx| {
                 this.toggle_line_comment(window, cx);
             }))
+            .on_action(cx.listener(|this, _: &DuplicateLine, window, cx| {
+                this.duplicate_line_or_selection(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &DeleteLine, window, cx| {
+                this.delete_selected_lines(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectLine, window, cx| {
+                this.select_current_line(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &MoveLineUp, window, cx| {
+                this.move_selected_lines(true, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &MoveLineDown, window, cx| {
+                this.move_selected_lines(false, window, cx);
+            }))
             .on_action(cx.listener(|this, _: &UppercaseSql, window, cx| {
                 this.uppercase_active_sql(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &LowercaseSql, window, cx| {
+                this.lowercase_active_sql(window, cx);
             }))
             .on_action(cx.listener(|this, _: &CopySql, _, cx| {
                 this.copy_active_sql(cx);
             }))
             .on_action(cx.listener(|this, _: &ClearEditor, window, cx| {
-                if let Some(ed) = this.active_tab().map(|t| t.sql_editor.clone()) {
-                    ed.update(cx, |s, cx| s.set_value("", window, cx));
+                let active_id = this.active_tab_id;
+                if let Some(tab) = this.tabs.iter_mut().find(|t| t.id == active_id) {
+                    tab.sql_text.clear();
+                    tab.sql_cursor = 0;
                 }
+                this.sql_editor.update(cx, |s, cx| s.set_value("", window, cx));
                 this.workspace.completions = None;
                 cx.notify();
             }))
@@ -939,6 +1198,9 @@ impl Render for DbmApp {
                 this.bookmarks_visible = true;
                 cx.notify();
             }))
+            .on_action(cx.listener(|this, _: &OpenAiAssistant, window, cx| {
+                this.open_ai_assistant(window, cx);
+            }))
             .on_action(cx.listener(|this, _: &OpenSettings, _, cx| {
                 this.settings_visible = true;
                 cx.notify();
@@ -1033,6 +1295,9 @@ impl Render for DbmApp {
             .when(self.settings_visible, |root| {
                 root.child(self.render_settings_modal(cx))
             })
+            .when(self.ai.config_visible, |root| {
+                root.child(self.render_ai_settings_modal(cx))
+            })
             .when(self.quick_search_visible, |root| {
                 root.child(self.render_quick_search_modal(cx))
             })
@@ -1064,8 +1329,9 @@ impl Render for DbmApp {
 
         root.children(self.render_sidebar_context_menu(cx))
             .children(self.render_result_context_menu(cx))
+            .children(self.render_tab_context_menu(cx))
             .children(self.render_designer_dropdown_overlay(cx))
-            .children(self.render_toolbar_dropdown(cx))
+            .children(self.render_toolbar_dropdown(window, cx))
     }
 }
 

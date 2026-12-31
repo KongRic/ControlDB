@@ -320,6 +320,7 @@ pub enum ExplainWarningKind {
 pub struct ExplainInsight {
     pub kind: ExplainWarningKind,
     pub detail: String,
+    pub row_index: usize,
 }
 
 /// Inspect a tabular `EXPLAIN` result and surface high-cost execution plan warnings
@@ -346,7 +347,7 @@ pub fn analyze_explain_result(result: &QueryResult) -> Vec<ExplainInsight> {
         .iter()
         .position(|c| c.name.eq_ignore_ascii_case("extra"));
 
-    for row in &result.rows {
+    for (row_index, row) in result.rows.iter().enumerate() {
         // MySQL / Doris structured EXPLAIN columns
         if let Some(ti) = type_col
             && let Some(cell) = row.get(ti)
@@ -366,6 +367,7 @@ pub fn analyze_explain_result(result: &QueryResult) -> Vec<ExplainInsight> {
                     insights.push(ExplainInsight {
                         kind: ExplainWarningKind::FullTableScan,
                         detail,
+                        row_index,
                     });
                 }
             }
@@ -379,12 +381,14 @@ pub fn analyze_explain_result(result: &QueryResult) -> Vec<ExplainInsight> {
                 insights.push(ExplainInsight {
                     kind: ExplainWarningKind::Filesort,
                     detail: "Using filesort".into(),
+                    row_index,
                 });
             }
             if lower.contains("using temporary") && seen_kinds.insert((2, "Using temporary".into())) {
                 insights.push(ExplainInsight {
                     kind: ExplainWarningKind::TempTable,
                     detail: "Using temporary".into(),
+                    row_index,
                 });
             }
         }
@@ -398,6 +402,7 @@ pub fn analyze_explain_result(result: &QueryResult) -> Vec<ExplainInsight> {
                     insights.push(ExplainInsight {
                         kind: ExplainWarningKind::FullTableScan,
                         detail: snippet,
+                        row_index,
                     });
                 }
             } else if text.starts_with("SCAN ") && !text.contains("USING INDEX") {
@@ -406,6 +411,7 @@ pub fn analyze_explain_result(result: &QueryResult) -> Vec<ExplainInsight> {
                     insights.push(ExplainInsight {
                         kind: ExplainWarningKind::FullTableScan,
                         detail: snippet,
+                        row_index,
                     });
                 }
             }
@@ -415,6 +421,7 @@ pub fn analyze_explain_result(result: &QueryResult) -> Vec<ExplainInsight> {
                 insights.push(ExplainInsight {
                     kind: ExplainWarningKind::Filesort,
                     detail: "Sort".into(),
+                    row_index,
                 });
             }
         }

@@ -59,11 +59,20 @@ impl DbmApp {
                     }))
                     .child(
                         div()
-                            .w(px(12.))
-                            .min_w(px(12.))
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(if is_expanded { "▾" } else { "▸" }),
+                            .w(px(14.))
+                            .min_w(px(14.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                Icon::new(if is_expanded {
+                                    IconName::ChevronDown
+                                } else {
+                                    IconName::ChevronRight
+                                })
+                                .size(px(11.))
+                                .text_color(cx.theme().muted_foreground),
+                            ),
                     )
                     .child(
                         div()

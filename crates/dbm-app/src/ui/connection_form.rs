@@ -329,52 +329,95 @@ impl DbmApp {
                 .child(text)
         });
 
+        let categories: &[(&str, &[DatabaseKind])] = &[
+            (
+                "conn_cat_traditional",
+                &[
+                    DatabaseKind::MySql,
+                    DatabaseKind::PostgreSql,
+                    DatabaseKind::Sqlite,
+                    DatabaseKind::Access,
+                ],
+            ),
+            (
+                "conn_cat_warehouse",
+                &[DatabaseKind::Hologres, DatabaseKind::Doris],
+            ),
+            ("conn_cat_nosql", &[DatabaseKind::Redis]),
+        ];
+
         let engine_selector = div()
             .flex()
-            .flex_row()
-            .flex_wrap()
+            .flex_col()
             .gap_1p5()
-            .children(DatabaseKind::ALL.iter().copied().map(|kind| {
-                let active = kind == selected_kind;
-                let icon = self.engine_icons.for_kind(kind);
+            .children(categories.iter().map(|(label_key, kinds)| {
                 div()
-                    .id(SharedString::from(format!("engine-pill-{}", kind.label())))
-                    .px_2p5()
-                    .py_1()
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(if active {
-                        cx.theme().blue
-                    } else {
-                        cx.theme().border
-                    })
-                    .bg(if active {
-                        cx.theme().blue.opacity(0.14)
-                    } else {
-                        cx.theme().secondary
-                    })
-                    .cursor_pointer()
                     .flex()
-                    .flex_row()
+                    .when(is_rtl, |el| el.flex_row_reverse())
+                    .when(!is_rtl, |el| el.flex_row())
                     .items_center()
-                    .gap_1p5()
-                    .text_xs()
-                    .font_weight(if active {
-                        FontWeight::SEMIBOLD
-                    } else {
-                        FontWeight::NORMAL
-                    })
-                    .text_color(if active {
-                        cx.theme().blue
-                    } else {
-                        cx.theme().foreground
-                    })
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.connection_form.select_kind(kind, window, cx);
-                        cx.notify();
-                    }))
-                    .child(img(icon).w(px(16.)).h(px(16.)).rounded(px(3.)))
-                    .child(kind.label())
+                    .gap_2()
+                    .child(
+                        div()
+                            .w(px(64.))
+                            .flex_shrink_0()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .when(is_rtl, |el| el.text_right())
+                            .child(locale.t(label_key)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .when(is_rtl, |el| el.flex_row_reverse())
+                            .when(!is_rtl, |el| el.flex_row())
+                            .flex_wrap()
+                            .gap_1p5()
+                            .children(kinds.iter().copied().map(|kind| {
+                                let active = kind == selected_kind;
+                                let icon = self.engine_icons.for_kind(kind);
+                                div()
+                                    .id(SharedString::from(format!("engine-pill-{}", kind.label())))
+                                    .px_2p5()
+                                    .py_1()
+                                    .rounded(px(6.))
+                                    .border_1()
+                                    .border_color(if active {
+                                        cx.theme().blue
+                                    } else {
+                                        cx.theme().border
+                                    })
+                                    .bg(if active {
+                                        cx.theme().blue.opacity(0.14)
+                                    } else {
+                                        cx.theme().secondary
+                                    })
+                                    .cursor_pointer()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .text_xs()
+                                    .font_weight(if active {
+                                        FontWeight::SEMIBOLD
+                                    } else {
+                                        FontWeight::NORMAL
+                                    })
+                                    .text_color(if active {
+                                        cx.theme().blue
+                                    } else {
+                                        cx.theme().foreground
+                                    })
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.connection_form.select_kind(kind, window, cx);
+                                        cx.notify();
+                                    }))
+                                    .child(img(icon).w(px(16.)).h(px(16.)).rounded(px(3.)))
+                                    .child(kind.label())
+                            })),
+                    )
             }));
 
         div()

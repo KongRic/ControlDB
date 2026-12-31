@@ -1282,7 +1282,7 @@ checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 
 [[package]]
 name = "dbm-access"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "dbm-core",
@@ -1291,7 +1291,7 @@ dependencies = [
 
 [[package]]
 name = "dbm-app"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "dbm-access",
@@ -1312,7 +1312,7 @@ dependencies = [
 
 [[package]]
 name = "dbm-core"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "dirs 6.0.0",
@@ -1324,7 +1324,7 @@ dependencies = [
 
 [[package]]
 name = "dbm-mysql"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "dbm-core",
@@ -1334,7 +1334,7 @@ dependencies = [
 
 [[package]]
 name = "dbm-postgres"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "dbm-core",
@@ -1344,7 +1344,7 @@ dependencies = [
 
 [[package]]
 name = "dbm-redis"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "dbm-core",
@@ -1354,7 +1354,7 @@ dependencies = [
 
 [[package]]
 name = "dbm-sqlite"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "dbm-core",
